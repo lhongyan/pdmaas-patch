@@ -1,0 +1,292 @@
+#!/usr/bin/env bash
+# pdmaas-patch — PDMaas 界面增强补丁管理
+set -euo pipefail
+
+CONFIG_DIR="${PDMAAS_PATCH_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/pdmaas-patch}"
+LIB="$CONFIG_DIR/lib/asar_patch.py"
+VERSIONS="$CONFIG_DIR/versions.json"
+ASSETS="$CONFIG_DIR/assets"
+STATE_FILE="$CONFIG_DIR/state.json"
+BACKUP_DIR="$CONFIG_DIR/backup"
+ORIGINAL_MAIN="$BACKUP_DIR/original-main.js"
+APP_DIR="${PDMAAS_APP_DIR:-/opt/PDMaas-Pro}"
+FORCE=0
+COMMAND=""
+
+usage() {
+  cat <<'EOF'
+用法: pdmaas-patch <apply|restore|status|uninstall|version> [选项]
+
+选项:
+  --app-dir DIR   指定 PDMaas 安装目录（默认 /opt/PDMaas-Pro）
+  --force         忽略版本兼容性检查或回滚保护
+  -h, --help      显示帮助
+
+子命令:
+  apply      安装/更新补丁到 app.asar
+  restore    恢复 app.asar 中的原始 main.js
+  status     查看补丁和备份状态
+  uninstall  恢复补丁并删除已安装的补丁资源
+  version    显示补丁版本
+EOF
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --app-dir)
+      [ $# -ge 2 ] || { echo "错误: --app-dir 缺少参数" >&2; exit 1; }
+      APP_DIR="$2"
+      shift 2
+      ;;
+    --app-dir=*)
+      APP_DIR="${1#*=}"
+      shift
+      ;;
+    --force)
+      FORCE=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      if [ -z "$COMMAND" ]; then
+        COMMAND="$1"
+        shift
+      else
+        echo "错误: 未知参数 $1" >&2
+        usage >&2
+        exit 1
+      fi
+      ;;
+  esac
+done
+
+[ -n "$COMMAND" ] || { usage >&2; exit 1; }
+
+ASAR="$APP_DIR/resources/app.asar"
+PYTHON="${PYTHON:-$(command -v python3 || true)}"
+
+require_runtime() {
+  if [ -z "$PYTHON" ] || [ ! -x "$PYTHON" ]; then
+    echo "错误: 需要 python3 才能运行 pdmaas-patch" >&2
+    exit 1
+  fi
+  if [ ! -f "$LIB" ]; then
+    echo "错误: 找不到补丁库 $LIB，请先重新运行 install.sh" >&2
+    exit 1
+  fi
+  if [ ! -f "$ASAR" ]; then
+    echo "错误: 找不到 app.asar: $ASAR" >&2
+    echo "可通过 --app-dir 指定 PDMaas 安装目录" >&2
+    exit 1
+  fi
+}
+
+inspect_asar() {
+  eval "$("$PYTHON" "$LIB" inspect --asar "$ASAR" --shell)"
+}
+
+version_supported() {
+  [ -f "$VERSIONS" ] || return 1
+  "$PYTHON" - "$VERSIONS" "$APP_VERSION" <<'PY'
+import json, sys
+with open(sys.argv[1], 'r', encoding='utf-8') as f:
+    data = json.load(f)
+supported = data.get('supportedAppVersions', [])
+sys.exit(0 if sys.argv[2] in supported else 1)
+PY
+}
+
+run_writable() {
+  if [ -w "$ASAR" ] && [ -w "$(dirname "$ASAR")" ]; then
+    "$@"
+  else
+    if ! command -v sudo >/dev/null 2>&1; then
+      echo "错误: 当前用户没有写权限，且系统没有 sudo: $ASAR" >&2
+      exit 1
+    fi
+    echo ">> 需要管理员权限写入 $ASAR"
+    sudo "$@"
+  fi
+}
+
+cmd_version() {
+  if [ -f "$VERSIONS" ]; then
+    "$PYTHON" - "$VERSIONS" <<'PY'
+import json, sys
+with open(sys.argv[1], 'r', encoding='utf-8') as f:
+    data = json.load(f)
+print(data.get('version', 'unknown'))
+PY
+  else
+    echo "unknown"
+  fi
+}
+
+cmd_status() {
+  require_runtime
+  inspect_asar
+  echo "PDMaas 版本: $APP_VERSION"
+  echo "app.asar: $ASAR"
+  case "$ASAR_STATE" in
+    patched) echo "补丁状态: 已安装（pdmaas-patch）" ;;
+    legacy)  echo "补丁状态: 检测到旧版主题补丁（pdmaas-theme）" ;;
+    mixed)   echo "补丁状态: 检测到新旧补丁混合，需要重新 apply" ;;
+    clean)   echo "补丁状态: 未安装" ;;
+    *)       echo "补丁状态: $ASAR_STATE" ;;
+  esac
+  echo "main.js SHA256: $MAIN_SHA256"
+  if [ -f "$STATE_FILE" ]; then
+    echo "状态文件: $STATE_FILE"
+    "$PYTHON" - "$STATE_FILE" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], 'r', encoding='utf-8') as f:
+        data = json.load(f)
+    print('记录版本: %s' % data.get('app_version', '?'))
+    print('备份文件: %s' % data.get('backup', '?'))
+except Exception as e:
+    print('状态文件无法读取: %s' % e)
+PY
+  else
+    echo "状态文件: 无"
+  fi
+  if [ -d "$ASSETS" ]; then
+    echo "资源目录: $ASSETS"
+  else
+    echo "资源目录: 缺失（请重新运行 install.sh）"
+  fi
+}
+
+cmd_apply() {
+  require_runtime
+  if [ ! -f "$VERSIONS" ] || [ ! -d "$ASSETS" ]; then
+    echo "错误: 补丁资源不完整，请先运行 install.sh" >&2
+    exit 1
+  fi
+  inspect_asar
+
+  if ! version_supported; then
+    if [ "$FORCE" != 1 ]; then
+      echo "错误: 当前 PDMaas 版本 $APP_VERSION 不在支持列表内。" >&2
+      echo "支持版本: $("$PYTHON" - "$VERSIONS" <<'PY'
+import json, sys
+with open(sys.argv[1], 'r', encoding='utf-8') as f:
+    print(', '.join(json.load(f).get('supportedAppVersions', [])))
+PY
+)" >&2
+      echo "如确认要继续，可加 --force 参数。" >&2
+      exit 1
+    fi
+    echo ">> 警告: 版本 $APP_VERSION 未经验证，使用 --force 强制继续" >&2
+  fi
+
+  if [ "$ASAR_STATE" = "patched" ]; then
+    echo "已安装 pdmaas-patch（PDMaas $APP_VERSION），无需重复应用。"
+    return 0
+  fi
+  if [ "$ASAR_STATE" = "legacy" ] || [ "$ASAR_STATE" = "mixed" ]; then
+    echo ">> 检测到旧版主题补丁，将迁移到 pdmaas-patch"
+  fi
+
+  mkdir -p "$BACKUP_DIR"
+  echo ">> 提取原始 main.js 备份"
+  "$PYTHON" "$LIB" base-main --asar "$ASAR" --out "$ORIGINAL_MAIN" >/dev/null
+
+  echo ">> 写入补丁到 app.asar"
+  run_writable "$PYTHON" "$LIB" apply --asar "$ASAR" --base-main "$ORIGINAL_MAIN" >/dev/null
+
+  inspect_asar
+  if [ "$ASAR_STATE" != "patched" ]; then
+    echo "错误: 补丁写入后状态异常（$ASAR_STATE）" >&2
+    exit 1
+  fi
+  "$PYTHON" - "$STATE_FILE" "$ASAR" "$APP_VERSION" "$ORIGINAL_MAIN" "$MAIN_SHA256" <<'PY'
+import hashlib, json, sys, time
+state_path, asar, app_version, backup, patched_sha = sys.argv[1:6]
+with open(backup, 'rb') as f:
+    original_sha = hashlib.sha256(f.read()).hexdigest()
+data = {
+    'app_asar': asar,
+    'app_version': app_version,
+    'original_main_sha256': original_sha,
+    'patched_main_sha256': patched_sha,
+    'backup': backup,
+    'patched_at': time.strftime('%Y-%m-%d %H:%M:%S'),
+}
+with open(state_path, 'w', encoding='utf-8') as f:
+    json.dump(data, f, ensure_ascii=False, indent=2)
+    f.write('\n')
+PY
+  echo "完成。重启 PDMaas 后生效。"
+}
+
+cmd_restore() {
+  require_runtime
+  inspect_asar
+  if [ "$ASAR_STATE" != "patched" ]; then
+    echo "错误: 当前 app.asar 不是 pdmaas-patch 状态（$ASAR_STATE），无需恢复。" >&2
+    exit 1
+  fi
+  if [ ! -f "$ORIGINAL_MAIN" ]; then
+    echo "错误: 找不到原始 main.js 备份: $ORIGINAL_MAIN" >&2
+    exit 1
+  fi
+  if [ -f "$STATE_FILE" ] && [ "$FORCE" != 1 ]; then
+    if ! "$PYTHON" - "$STATE_FILE" "$APP_VERSION" "$MAIN_SHA256" <<'PY'
+import json, sys
+with open(sys.argv[1], 'r', encoding='utf-8') as f:
+    data = json.load(f)
+ok = data.get('app_version') == sys.argv[2] and data.get('patched_main_sha256') == sys.argv[3]
+sys.exit(0 if ok else 1)
+PY
+    then
+      echo "错误: 当前 app.asar 与安装记录不一致（PDMaas 可能已更新或 main.js 被修改），拒绝回滚。" >&2
+      echo "确认要覆盖时可加 --force。" >&2
+      exit 1
+    fi
+  fi
+  echo ">> 恢复原始 main.js"
+  run_writable "$PYTHON" "$LIB" restore --asar "$ASAR" --main "$ORIGINAL_MAIN" >/dev/null
+  rm -f "$STATE_FILE"
+  inspect_asar
+  if [ "$ASAR_STATE" != "clean" ]; then
+    echo "警告: 恢复后仍检测到补丁标记（$ASAR_STATE）" >&2
+    exit 1
+  fi
+  echo "已恢复原始 app.asar，重启 PDMaas 后生效。"
+}
+
+cmd_uninstall() {
+  if [ -n "$PYTHON" ] && [ -x "$PYTHON" ] && [ -f "$LIB" ] && [ -f "$ASAR" ]; then
+    inspect_asar
+    case "$ASAR_STATE" in
+      patched) cmd_restore ;;
+      clean)   echo "app.asar 已处于原始状态，跳过恢复" ;;
+      *)
+        echo "错误: app.asar 状态为 $ASAR_STATE，未自动恢复；请先处理补丁状态。" >&2
+        exit 1
+        ;;
+    esac
+  fi
+  rm -f "$HOME/.local/bin/pdmaas-patch" 2>/dev/null || true
+  rm -rf "$CONFIG_DIR"
+  echo "已卸载 pdmaas-patch。"
+}
+
+case "$COMMAND" in
+  apply)     cmd_apply ;;
+  restore)   cmd_restore ;;
+  status)    cmd_status ;;
+  uninstall) cmd_uninstall ;;
+  version)
+    if [ -z "$PYTHON" ] || [ ! -x "$PYTHON" ]; then
+      echo "错误: 需要 python3 才能读取版本信息" >&2
+      exit 1
+    fi
+    cmd_version
+    ;;
+  *)         echo "错误: 未知子命令 $COMMAND" >&2; usage >&2; exit 1 ;;
+esac

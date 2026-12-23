@@ -1,0 +1,1053 @@
+/* PDMaas-Pro Gruvbox Dark 主题
+ * 调色只需改下面变量，重启 app 生效 */
+
+:root {
+  --g-bg:      #282828;  /* 主背景 */
+  --g-bg0h:    #1d2021;  /* 更深的背景（顶栏/标题栏） */
+  --g-bg1:     #3c3836;  /* 面板/卡片 */
+  --g-bg2:     #504945;  /* 悬停/选中 */
+  --g-fg:      #ebdbb2;  /* 主文字 */
+  --g-fg2:     #d5c4a1;  /* 次要文字 */
+  --g-fg4:     #a89984;  /* 弱化文字 */
+  --g-gray:    #928374;  /* 占位/禁用 */
+  --g-green:   #b8bb26;  /* 主强调 */
+  --g-aqua:    #83a598;  /* 次强调/链接 */
+  --g-yellow:  #fabd2f;
+  --g-red:     #fb4934;
+  --g-orange:  #fe8019;
+  --g-border:  #504945;
+  --g-font:    'JetBrains Mono', 'Noto Sans CJK SC', 'WenQuanYi Micro Hei', system-ui, sans-serif;
+}
+
+/* ========== 全局 ========== */
+html, body, #root, #app {
+  background: var(--g-bg) !important;
+  color: var(--g-fg) !important;
+}
+body, body * {
+  font-family: var(--g-font) !important;
+}
+/* Font Awesome 图标恢复：全局字体覆盖会把图标字形变成豆腐块（标题栏最小化/最大化/关闭按钮等） */
+.fa { font-family: 'FontAwesome' !important; }
+::selection { background: var(--g-bg2) !important; color: var(--g-fg) !important; }
+
+/* 滚动条 */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--g-bg2); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--g-gray); }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+
+/* ========== 通用容器 ========== */
+header, aside, nav,
+[class*="header"], [class*="Header"],
+[class*="sider"], [class*="Sider"],
+[class*="sidebar"], [class*="Sidebar"],
+[class*="layout"], [class*="Layout"],
+[class*="container"]:not(:where(
+  .pdmaas-desgin-container-model-relation-celltool-highlight,
+  .pdmaas-desgin-container-model-relation-celltool-twinkle,
+  .pdmaas-desgin-container-model-relation-canvasconfig-container-top-shadow,
+  .pdmaas-desgin-container-model-relation-canvasconfig-container-bottom-shadow
+)),
+[class*="Container"],
+[class*="content"], [class*="Content"],
+[class*="wrapper"], [class*="Wrapper"],
+[class*="panel"], [class*="Panel"],
+[class*="card"], [class*="Card"],
+[class*="main"], [class*="Main"] {
+  background-color: var(--g-bg) !important;
+  color: var(--g-fg) !important;
+  border-color: var(--g-border) !important;
+}
+[class*="titlebar"], [class*="titleBar"], [class*="title-bar"], [class*="TitleBar"] {
+  background-color: var(--g-bg0h) !important;
+}
+
+/* 标题与文字 */
+h1, h2, h3, h4, h5, h6, p, span, div, td, th, li, label, a {
+  color: inherit;
+}
+a, [class*="link"], [class*="Link"] { color: var(--g-aqua) !important; }
+[class*="desc"], [class*="Desc"], [class*="tip"], [class*="placeholder"] {
+  color: var(--g-fg4) !important;
+}
+
+/* ========== Ant Design ========== */
+/* 按钮 */
+.ant-btn {
+  background: var(--g-bg1) !important;
+  border-color: var(--g-border) !important;
+  color: var(--g-fg) !important;
+}
+.ant-btn:hover, .ant-btn:focus {
+  background: var(--g-bg2) !important;
+  color: var(--g-green) !important;
+  border-color: var(--g-green) !important;
+}
+.ant-btn-primary {
+  background: var(--g-green) !important;
+  border-color: var(--g-green) !important;
+  color: #282828 !important;
+}
+.ant-btn-primary:hover, .ant-btn-primary:focus {
+  background: #c9c93e !important;
+  border-color: #c9c93e !important;
+  color: #1d2021 !important;
+}
+.ant-btn-dangerous, .ant-btn-danger {
+  background: var(--g-red) !important;
+  border-color: var(--g-red) !important;
+  color: #282828 !important;
+}
+
+/* 输入框/选择器 */
+.ant-input, .ant-input-affix-wrapper, .ant-select-selector,
+.ant-input-number, .ant-picker, textarea, input, select {
+  background: var(--g-bg1) !important;
+  border-color: var(--g-border) !important;
+  color: var(--g-fg) !important;
+}
+.ant-input::placeholder, input::placeholder { color: var(--g-gray) !important; }
+.ant-input:focus, .ant-select-focused .ant-select-selector {
+  border-color: var(--g-green) !important;
+  box-shadow: 0 0 0 2px rgba(184, 187, 38, .2) !important;
+}
+.ant-select-arrow, .anticon { color: var(--g-fg4) !important; }
+
+/* 表格 */
+.ant-table, .ant-table-container, .ant-table-cell-fix-left, .ant-table-cell-fix-right {
+  background: var(--g-bg) !important;
+  color: var(--g-fg) !important;
+}
+.ant-table-thead > tr > th {
+  background: var(--g-bg1) !important;
+  color: var(--g-fg2) !important;
+  border-color: var(--g-border) !important;
+}
+.ant-table-tbody > tr > td {
+  background: transparent !important;
+  color: var(--g-fg) !important;
+  border-color: var(--g-border) !important;
+}
+.ant-table-tbody > tr:hover > td { background: var(--g-bg2) !important; }
+.ant-table-tbody > tr.ant-table-row-selected > td { background: var(--g-bg2) !important; }
+.ant-empty-description { color: var(--g-fg4) !important; }
+
+/* 弹窗/抽屉/下拉/气泡 */
+.ant-modal-content, .ant-modal-header, .ant-drawer-content, .ant-drawer-header,
+.ant-popover-inner, .ant-dropdown-menu, .ant-select-dropdown,
+.ant-message-notice-content, .ant-tooltip-inner, .ant-picker-dropdown,
+.ant-popconfirm .ant-popover-inner {
+  background: var(--g-bg1) !important;
+  color: var(--g-fg) !important;
+  border-color: var(--g-border) !important;
+}
+.ant-modal-title, .ant-drawer-title, .ant-modal-close, .ant-drawer-close {
+  color: var(--g-fg) !important;
+  background: transparent !important;
+}
+.ant-dropdown-menu-item, .ant-select-item {
+  color: var(--g-fg) !important;
+  background: transparent !important;
+}
+.ant-dropdown-menu-item:hover, .ant-select-item-option-active,
+.ant-select-item-option-selected {
+  background: var(--g-bg2) !important;
+  color: var(--g-fg) !important;
+}
+.ant-tooltip-inner { background: var(--g-bg2) !important; }
+
+/* 菜单/标签页 */
+.ant-menu, .ant-menu-sub, .ant-menu-inline {
+  background: var(--g-bg) !important;
+  color: var(--g-fg) !important;
+}
+.ant-menu-item, .ant-menu-submenu-title { color: var(--g-fg) !important; }
+.ant-menu-item:hover, .ant-menu-submenu-title:hover { color: var(--g-green) !important; }
+.ant-menu-item-selected {
+  background: var(--g-bg2) !important;
+  color: var(--g-green) !important;
+}
+.ant-tabs-tab { color: var(--g-fg4) !important; }
+.ant-tabs-tab-active .ant-tabs-tab-btn { color: var(--g-green) !important; }
+.ant-tabs-ink-bar { background: var(--g-green) !important; }
+.ant-tabs-nav::before { border-color: var(--g-border) !important; }
+
+/* 表单/开关/分页/其他 */
+.ant-form-item-label > label, .ant-checkbox-wrapper, .ant-radio-wrapper,
+.ant-switch, .ant-pagination-item, .ant-pagination-item-link {
+  color: var(--g-fg) !important;
+  background: var(--g-bg1) !important;
+  border-color: var(--g-border) !important;
+}
+.ant-switch-checked { background: var(--g-green) !important; }
+.ant-pagination-item-active { border-color: var(--g-green) !important; }
+.ant-pagination-item-active a { color: var(--g-green) !important; }
+.ant-checkbox-inner, .ant-radio-inner {
+  background: var(--g-bg1) !important;
+  border-color: var(--g-border) !important;
+}
+.ant-checkbox-checked .ant-checkbox-inner {
+  background: var(--g-green) !important;
+  border-color: var(--g-green) !important;
+}
+.ant-divider { border-color: var(--g-border) !important; }
+.ant-badge-count { background: var(--g-orange) !important; }
+.ant-alert, .ant-notification-notice {
+  background: var(--g-bg1) !important;
+  color: var(--g-fg) !important;
+  border-color: var(--g-border) !important;
+}
+
+/* ========== 代码/编辑器 ========== */
+code, pre, .ace_editor {
+  font-family: var(--g-font) !important;
+}
+
+/* 字段表格与输入框排除 Mono：它们参与 app 的实时布局测量，Mono 字宽会触发振荡（抖动） */
+[class*="desgin-components-table"], [class*="desgin-components-table"] *,
+input, textarea {
+  font-family: sans-serif !important;
+}
+
+/* ========== 关系图画布 ========== */
+/* 实体表头文字由 theme.js 按背景对比度设置 */
+div.physical-entity-node-text[style*="background"],
+div.physical-entity-node-text[style*="background"] * {
+  color: var(--g-entity-title-color, var(--g-fg)) !important;
+}
+
+g[data-shape="physical-entity-node"] foreignObject div:has(> span.physical-entity-node-text:nth-child(6):last-child):not(:has(> :not(span.physical-entity-node-text))) {
+  display: grid !important;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 5px;
+  --g-er-field-tooltip: enabled;
+
+  & > span.physical-entity-node-text {
+    width: auto !important;
+    margin-left: 0 !important;
+  }
+
+  & > span.physical-entity-node-text:nth-child(n + 4) {
+    display: none !important;
+  }
+}
+
+#pdmaas-er-field-tooltip {
+  position: fixed;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(480px, calc(100vw - 16px));
+  max-height: min(55vh, var(--g-er-tooltip-space, 55vh));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 12px;
+  border: 1px solid var(--g-gray);
+  border-radius: 6px;
+  background: var(--g-bg1);
+  color: var(--g-fg);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .35);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+#pdmaas-er-field-tooltip[data-scrollable] {
+  pointer-events: auto;
+}
+
+/* 关系图画布首帧深色：X6 背景内联白色和节点默认标题浅蓝在 JS 重写前直接覆盖 */
+.pdmaas-desgin-container-model-relation,
+.pdmaas-desgin-container-model-relation-svg,
+.x6-graph,
+.x6-graph-background {
+  background-color: var(--g-bg) !important;
+}
+g[data-shape="physical-entity-node"] foreignObject div.physical-entity-node-text[style*="rgb(159, 193, 255)"],
+g[data-shape="physical-entity-node"] foreignObject div.physical-entity-node-text[style*="#9FC1FF"],
+g[data-shape="physical-entity-node"] foreignObject div.physical-entity-node-text[style*="#9fc1ff"] {
+  background-color: #458588 !important;
+}
+
+/* 选中节点时，关系连线两端对应的字段行高亮 */
+.g-er-linked-field {
+  background-color: rgba(250, 189, 47, .18) !important;
+}
+
+/* 选中节点时，关联连线高亮 */
+g.x6-cell.x6-edge.g-er-linked-edge path:not([stroke="transparent"]):not([stroke="none"]) {
+  stroke: var(--g-yellow) !important;
+  stroke-width: 2.8px !important;
+  stroke-dasharray: none !important;
+  animation: none !important;
+  filter: drop-shadow(0 0 3px rgba(250, 189, 47, .75));
+}
+
+g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
+  fill: none !important;
+  stroke: #fff3c4 !important;
+  stroke-width: 3.2px !important;
+  stroke-linecap: round !important;
+  stroke-dasharray: 26 154 !important;
+  pointer-events: none !important;
+  animation: g-er-flow-dash 1.4s linear infinite !important;
+}
+@keyframes g-er-flow-dash {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -180; }
+}
+.g-er-dragging g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
+  animation-play-state: paused !important;
+  display: none !important;
+}
+
+.pdmaas-custom-toolbar {
+  position: absolute;
+  right: 10px;
+  bottom: 65px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  background: var(--g-bg1);
+  border: 1px solid var(--g-border);
+  border-radius: 5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+}
+
+.pdmaas-custom-toolbar .pdmaas-beautify-control,
+.pdmaas-custom-toolbar .pdmaas-sql-control {
+  margin-left: 0;
+}
+
+.pdmaas-extra-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pdmaas-beautify-control {
+  position: relative;
+  display: inline-flex;
+  margin-left: 8px;
+}
+
+.pdmaas-beautify,
+.pdmaas-sql-btn,
+.pdmaas-extra-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background-color: transparent;
+  color: var(--g-fg);
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+}
+
+.pdmaas-beautify svg,
+.pdmaas-sql-btn svg,
+.pdmaas-extra-btn svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.pdmaas-beautify:hover,
+.pdmaas-sql-btn:hover,
+.pdmaas-extra-btn:hover,
+.pdmaas-beautify:focus-visible,
+.pdmaas-sql-btn:focus-visible,
+.pdmaas-extra-btn:focus-visible {
+  background-color: var(--g-bg2);
+  color: var(--g-yellow);
+  box-shadow: 0 0 0 1px rgba(131, 165, 152, .35);
+}
+
+.pdmaas-beautify:hover,
+.pdmaas-beautify:focus-visible {
+  color: var(--g-green);
+}
+
+.pdmaas-extra-btn[data-kind="copy"]:hover,
+.pdmaas-extra-btn[data-kind="copy"]:focus-visible,
+.pdmaas-extra-btn[data-kind="query"]:hover,
+.pdmaas-extra-btn[data-kind="query"]:focus-visible {
+  color: var(--g-aqua);
+}
+
+.pdmaas-extra-btn[data-kind="delete"]:hover,
+.pdmaas-extra-btn[data-kind="delete"]:focus-visible {
+  color: var(--g-red);
+}
+
+.pdmaas-extra-btn[data-kind="insert"]:hover,
+.pdmaas-extra-btn[data-kind="insert"]:focus-visible {
+  color: var(--g-green);
+}
+
+.pdmaas-beautify[data-tip]::after,
+.pdmaas-sql-btn[data-tip]::after,
+.pdmaas-extra-btn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 20;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  padding: 5px 8px;
+  border: 1px solid var(--g-border);
+  border-radius: 4px;
+  background-color: #1d2021;
+  color: var(--g-fg);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .45);
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 3px);
+  transition: opacity .12s ease, transform .12s ease, visibility .12s;
+  pointer-events: none;
+}
+
+.pdmaas-extra-btn:nth-last-of-type(-n+3)::after {
+  left: auto;
+  right: 0;
+  transform: translateY(3px);
+}
+
+.pdmaas-beautify[data-tip]:hover::after,
+.pdmaas-beautify[data-tip]:focus-visible::after,
+.pdmaas-sql-btn[data-tip]:hover::after,
+.pdmaas-sql-btn[data-tip]:focus-visible::after,
+.pdmaas-extra-btn[data-tip]:hover::after,
+.pdmaas-extra-btn[data-tip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.pdmaas-extra-btn:nth-last-of-type(-n+3)[data-tip]:hover::after,
+.pdmaas-extra-btn:nth-last-of-type(-n+3)[data-tip]:focus-visible::after {
+  transform: translateY(0);
+}
+
+.pdmaas-custom-toolbar:has(.pdmaas-sql-status:not([hidden]), .pdmaas-extra-status:not([hidden]), .pdmaas-beautify-status:not([hidden])) button::after {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+.pdmaas-beautify-status {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: calc(100% + 12px);
+  width: max-content;
+  max-width: min(360px, 75vw);
+  padding: 6px 10px;
+  border: 1px solid var(--g-border);
+  border-radius: 4px;
+  background-color: var(--g-bg1);
+  color: var(--g-fg);
+  pointer-events: none;
+}
+
+/* 标签页文字溢出的渐隐遮罩（白色 -> 标签底色），兜底 theme.js 拦不到的情况 */
+.pdmaas-desgin-components-tab-header-item > span::after {
+  background: linear-gradient(90deg, rgba(60, 56, 54, 0.3) 0px, rgb(60, 56, 54)) !important;
+}
+.pdmaas-desgin-components-tab-header-item-active > span::after {
+  background: linear-gradient(90deg, rgba(40, 40, 40, 0.3) 0px, rgb(40, 40, 40)) !important;
+}
+/* 内置「夜间」按钮由 theme.js 隐藏（反相滤镜与本主题冲突） */
+
+/* ========== 隐藏无用组件 ========== */
+.pdmaas-desgin-welcome-homePage-header-right-btn,   /* 立即探索企业版 */
+.pdmaas-desgin-welcome-homePage-header-middle,      /* 顶部广播条 */
+.pdmaas-desgin-container-homeModel-left-bottom,     /* 左下角（伴随引擎+logo+链接） */
+.pdmaas-desgin-container-homeModel-right-reference {/* 参考案例 */
+  display: none !important;
+}
+
+/* 广播条隐藏后，头像顶回右侧 */
+.pdmaas-desgin-welcome-homePage-header-right {
+  margin-left: auto !important;
+}
+
+/* 自绘标题栏（无边框窗口）：统一 Gruvbox 深色，盖掉浅灰渐变 */
+.pdmaas-desgin-toolbar {
+  background: var(--g-bg0h) !important;
+  background-image: none !important;
+  color: var(--g-fg) !important;
+}
+
+/* ========== 最近项目：卡片视图 ========== */
+.pdmaas-desgin-container-homeModel-right-recent {
+  contain: inline-size;
+  min-width: 0;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body {
+  max-width: 100%;
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 14px;
+  align-content: start;
+  align-items: start;
+  padding: 6px 2px 10px;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body > .pdmaas-desgin-container-homeModel-right-recent-body-item:first-child {
+  display: none !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body > .pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) {
+  position: relative;
+  display: flex !important;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  min-width: 0 !important;
+  height: auto !important;
+  min-height: 112px;
+  padding: 14px 16px 14px 72px !important;
+  border: 1px solid var(--g-border) !important;
+  border-radius: 10px !important;
+  background: var(--g-bg1) !important;
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body > .pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child):hover {
+  background: var(--g-bg2) !important;
+  border-color: var(--g-aqua) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .28);
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div {
+  height: auto !important;
+  line-height: 1.5 !important;
+  padding: 0 !important;
+  white-space: normal !important;
+  min-width: 0;
+}
+/* 头像 */
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:first-child {
+  position: absolute;
+  left: 16px;
+  top: 14px;
+  width: 44px !important;
+  height: 44px !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--g-bg2);
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:first-child .pdmaas-desgin-components-svgpicker {
+  width: 30px !important;
+  height: 30px !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:first-child img {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain;
+}
+/* 项目名 */
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(2) {
+  order: 1;
+  flex: 0 0 100%;
+  width: 100% !important;
+  padding-right: 100px !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis;
+  white-space: nowrap !important;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--g-fg) !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child):hover > div:nth-child(2) {
+  color: var(--g-aqua) !important;
+}
+/* 文件位置 */
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(3) {
+  order: 2;
+  flex: 0 0 100%;
+  width: 100% !important;
+  margin-top: 5px;
+  overflow: hidden !important;
+  color: var(--g-fg4) !important;
+  font-size: 12px;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(3) > div[title] {
+  display: block !important;
+  width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis;
+  white-space: nowrap !important;
+  font-size: 0 !important;
+  line-height: 1.5 !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(3) > div[title] > div {
+  display: none !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(3) > div[title]::after {
+  content: attr(title);
+  font-size: 12px;
+  color: var(--g-fg4);
+}
+/* 实体 / 关系图 / 最近修改 */
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(4) {
+  order: 3;
+  width: auto !important;
+  margin-top: 9px;
+  font-size: 12px;
+  color: var(--g-fg2) !important;
+  white-space: nowrap !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(4)::before {
+  content: "实体 ";
+  color: var(--g-fg4);
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(5) {
+  order: 4;
+  width: auto !important;
+  margin-top: 9px;
+  margin-left: 12px;
+  font-size: 12px;
+  color: var(--g-fg2) !important;
+  white-space: nowrap !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(5)::before {
+  content: "关系图 ";
+  color: var(--g-fg4);
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(6) {
+  order: 5;
+  width: auto !important;
+  margin-top: 9px;
+  margin-left: auto;
+  text-align: right;
+  font-size: 12px;
+  color: var(--g-fg4) !important;
+  white-space: nowrap !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(6)::before {
+  content: "最近修改 ";
+}
+/* 操作按钮 */
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) {
+  position: absolute;
+  top: 11px;
+  right: 12px;
+  order: 6;
+  width: auto !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  text-align: right !important;
+  color: var(--g-fg4) !important;
+  line-height: 1 !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item {
+  position: relative;
+  width: 28px !important;
+  height: 28px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px !important;
+  border: none !important;
+  background: transparent !important;
+  color: var(--g-fg4) !important;
+  cursor: pointer;
+  transition: color .15s ease, background-color .15s ease, border-color .15s ease, transform .1s ease;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item-content,
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item-content > span {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) i.pdmaas-desgin-components-icon {
+  font-size: 14px !important;
+  line-height: 1 !important;
+  color: var(--g-fg4) !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item:hover i.pdmaas-desgin-components-icon {
+  color: var(--g-fg) !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item:has(.icon-oper-edit):hover i.pdmaas-desgin-components-icon {
+  color: var(--g-aqua) !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item:has(.icon-take-aim):hover i.pdmaas-desgin-components-icon {
+  color: var(--g-yellow) !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item:has(.icon-close):hover i.pdmaas-desgin-components-icon {
+  color: var(--g-red) !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item:active {
+  transform: translateY(0) scale(.94);
+}
+
+/* 卡片操作按钮改用符号 */
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item i.pdmaas-desgin-components-icon {
+  display: none !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item::before {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-family: 'DejaVu Sans', 'Noto Sans Symbols', 'Noto Sans Symbols2', sans-serif !important;
+  font-weight: 400;
+  line-height: 1;
+  display: block;
+  pointer-events: none;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item:has(.icon-oper-edit)::before {
+  content: "\270E";
+  font-size: 16px;
+  transform: translate(-50%, -50%) translate(0.5px, 1.5px);
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item:has(.icon-take-aim)::before {
+  content: "\25CE";
+  font-size: 15px;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item:has(.icon-close)::before {
+  content: "\2715";
+  font-size: 14px;
+  transform: translate(-50%, -50%) translateY(0.5px);
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item:hover {
+  color: var(--g-fg) !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item:has(.icon-oper-edit):hover {
+  color: var(--g-aqua) !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item:has(.icon-take-aim):hover {
+  color: var(--g-yellow) !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item:has(.icon-close):hover {
+  color: var(--g-red) !important;
+}
+
+/* 清除卡片操作按钮内部被全局 content 规则染上的底色 */
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item-content,
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item-content * {
+  background: transparent !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item-content {
+  width: 28px !important;
+  min-width: 28px !important;
+  flex: 0 0 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+.pdmaas-desgin-container-homeModel-right-recent-body-item:not(:first-child) > div:nth-child(7) .pdmaas-desgin-components-groupicon-item-content > span {
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ========== 自绘窗口按钮：最小化 / 最大化 / 关闭 ========== */
+.pdmaas-desgin-toolbar-opt {
+  display: flex !important;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding: 0 6px !important;
+}
+.pdmaas-desgin-toolbar-opt > .fa {
+  position: relative;
+  width: 28px !important;
+  height: 24px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  font-size: 0 !important;
+  line-height: 1 !important;
+  color: var(--g-fg4) !important;
+  border-radius: 6px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition: background-color .15s ease, color .15s ease;
+}
+.pdmaas-desgin-toolbar-opt > .fa::before,
+.pdmaas-desgin-toolbar-opt > .fa::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  left: 50%;
+  top: 50%;
+}
+.pdmaas-desgin-toolbar-opt > .fa:hover {
+  background: var(--g-bg2) !important;
+  color: var(--g-fg) !important;
+}
+.pdmaas-desgin-toolbar-opt > .fa-window-minimize::before {
+  width: 11px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: translate(-50%, -50%) translateY(4px);
+}
+.pdmaas-desgin-toolbar-opt > .fa-window-maximize::before {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-radius: 1.5px;
+  transform: translate(-50%, -50%);
+}
+.pdmaas-desgin-toolbar-opt > .fa-window-restore::before {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 1.5px;
+  transform: translate(-50%, -50%) translate(-2px, -2px);
+}
+.pdmaas-desgin-toolbar-opt > .fa-window-restore::after {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-radius: 1.5px;
+  background: var(--g-bg0h);
+  transform: translate(-50%, -50%) translate(2px, 2px);
+}
+.pdmaas-desgin-toolbar-opt > .fa-window-restore:hover::after {
+  background: var(--g-bg2);
+}
+.pdmaas-desgin-toolbar-opt > .fa-window-close-o::before,
+.pdmaas-desgin-toolbar-opt > .fa-window-close-o::after {
+  width: 12px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.pdmaas-desgin-toolbar-opt > .fa-window-close-o::before { transform: translate(-50%, -50%) rotate(45deg); }
+.pdmaas-desgin-toolbar-opt > .fa-window-close-o::after { transform: translate(-50%, -50%) rotate(-45deg); }
+.pdmaas-desgin-toolbar-opt > .fa-window-close-o:hover {
+  background: var(--g-red) !important;
+  color: var(--g-bg0h) !important;
+}
+
+/* ========== 生成SQL 按钮与弹窗 ========== */
+.pdmaas-sql-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+}
+.pdmaas-sql-status,
+.pdmaas-extra-status {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  bottom: calc(100% + 8px);
+  padding: 5px 9px;
+  border: 1px solid var(--g-border);
+  border-radius: 4px;
+  background-color: var(--g-bg1);
+  color: var(--g-yellow);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#pdmaas-sql-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, .55);
+  outline: none;
+}
+#pdmaas-sql-modal .pdmaas-sql-dialog {
+  width: min(780px, 92vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  background: #1d2021 !important;
+  color: #ebdbb2 !important;
+  border: 1px solid #504945;
+  border-radius: 8px;
+  box-shadow: 0 10px 36px rgba(0, 0, 0, .55);
+  overflow: hidden;
+  font-family: var(--g-font);
+}
+#pdmaas-sql-modal .pdmaas-sql-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: #282828;
+  border-bottom: 1px solid #504945;
+}
+#pdmaas-sql-modal .pdmaas-sql-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #ebdbb2;
+}
+#pdmaas-sql-modal .pdmaas-sql-close {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #a89984;
+  font-size: 20px;
+  line-height: 24px;
+  cursor: pointer;
+}
+#pdmaas-sql-modal .pdmaas-sql-close:hover {
+  background: #fb4934;
+  color: #1d2021;
+}
+#pdmaas-sql-modal .pdmaas-sql-body {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow: auto;
+}
+#pdmaas-sql-modal .pdmaas-sql-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #d5c4a1;
+}
+#pdmaas-sql-modal .pdmaas-sql-driver {
+  min-width: 240px;
+  max-width: 100%;
+  padding: 4px 8px;
+  background: #282828;
+  color: #ebdbb2;
+  border: 1px solid #504945;
+  border-radius: 4px;
+  font: inherit;
+  outline: none;
+}
+#pdmaas-sql-modal .pdmaas-sql-driver:focus {
+  border-color: var(--g-aqua);
+}
+#pdmaas-sql-modal .pdmaas-sql-count {
+  margin-left: auto;
+  color: #a89984;
+  font-size: 12px;
+}
+#pdmaas-sql-modal .pdmaas-sql-related {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #d5c4a1;
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+#pdmaas-sql-modal .pdmaas-sql-related-check {
+  margin: 0;
+  accent-color: var(--g-aqua);
+  cursor: pointer;
+}
+#pdmaas-sql-modal .pdmaas-sql-warning {
+  padding: 6px 10px;
+  border: 1px solid rgba(250, 189, 47, .45);
+  border-radius: 4px;
+  background: rgba(250, 189, 47, .12);
+  color: var(--g-yellow);
+  font-size: 12px;
+  line-height: 1.5;
+}
+#pdmaas-sql-modal .pdmaas-sql-note {
+  padding: 6px 10px;
+  border: 1px solid rgba(131, 165, 152, .45);
+  border-radius: 4px;
+  background: rgba(131, 165, 152, .12);
+  color: var(--g-aqua);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+#pdmaas-sql-modal .pdmaas-sql-output {
+  width: 100%;
+  min-height: 300px;
+  max-height: 52vh;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  resize: vertical;
+  background: #282828 !important;
+  color: #ebdbb2 !important;
+  border: 1px solid #504945;
+  border-radius: 6px;
+  font-family: 'JetBrains Mono', 'DejaVu Sans Mono', monospace !important;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+  tab-size: 2;
+  outline: none;
+}
+#pdmaas-sql-modal .pdmaas-sql-output:focus {
+  border-color: var(--g-aqua);
+}
+#pdmaas-sql-modal .pdmaas-sql-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+  background: #282828;
+  border-top: 1px solid #504945;
+}
+#pdmaas-sql-modal .pdmaas-sql-copy,
+#pdmaas-sql-modal .pdmaas-sql-done {
+  padding: 5px 12px;
+  border: 1px solid #504945;
+  border-radius: 4px;
+  background: #3c3836;
+  color: #ebdbb2;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+#pdmaas-sql-modal .pdmaas-sql-copy:hover,
+#pdmaas-sql-modal .pdmaas-sql-done:hover {
+  background: #504945;
+  border-color: var(--g-aqua);
+  color: var(--g-aqua);
+}
+#pdmaas-sql-modal .pdmaas-sql-copy:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}

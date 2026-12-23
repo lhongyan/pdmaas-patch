@@ -1,0 +1,84 @@
+# pdmaas-patch
+
+PDMaas 界面增强补丁：Gruvbox 深色主题、画布一键美化、字段/连线高亮、独立图标工具条、SQL 生成辅助。
+
+## 安装
+
+### 一行安装
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh | bash
+```
+
+### 先下载再执行（推荐，便于检查脚本）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
+  -o /tmp/pdmaas-patch-install.sh
+bash /tmp/pdmaas-patch-install.sh
+```
+
+脚本会安装资源到 `~/.config/pdmaas-patch/`，命令到 `~/.local/bin/pdmaas-patch`，并修改 `/opt/PDMaas-Pro/resources/app.asar` 中的 `build/main.js`。如果当前用户没有写权限，会通过 `sudo` 请求一次管理员权限。
+
+重启 PDMaas 后生效。
+
+### 指定安装目录
+
+```bash
+bash install.sh --app-dir /path/to/PDMaas-Pro
+```
+
+## 功能
+
+- Gruvbox 深色主题及首屏深色启动
+- 画布关系图一键美化（紧凑排布、曲线连线、避免节点重叠）
+- 选中节点及其关联节点/连线高亮、数据流动效果
+- 画布独立图标工具条：一键美化、生成关联查询 SQL、复制表名、查询语句、删除语句、更新语句、插入语句
+- 删除/更新优先按主键，无主键时回退到唯一索引
+- 插入语句自动填入字段默认值，跳过自增字段
+
+## 命令
+
+```bash
+pdmaas-patch status        # 查看补丁状态、PDMaas 版本和备份
+pdmaas-patch apply         # 应用补丁（已安装时不会重复修改）
+pdmaas-patch restore       # 恢复原始 main.js
+pdmaas-patch uninstall     # 恢复并删除已安装的补丁资源
+pdmaas-patch version       # 查看补丁版本
+```
+
+公共选项：
+
+```bash
+--app-dir DIR   指定 PDMaas 安装目录（默认 /opt/PDMaas-Pro）
+--force         忽略版本检查或回滚保护
+```
+
+## 升级与回滚
+
+- PDMaas 升级后 `app.asar` 会被替换，补丁会失效；重新运行 `install.sh` 或 `pdmaas-patch apply` 即可。
+- 默认只支持 `versions.json` 中列出的 PDMaas 版本；未验证版本会拒绝修改，确认风险后可加 `--force`。
+- 补丁只修改 `build/main.js`，不会重打包整个 `app.asar`；原始 `main.js` 备份在 `~/.config/pdmaas-patch/backup/original-main.js`。
+- `pdmaas-patch restore` 只有在 `app.asar` 仍与安装记录一致时才会执行，避免 PDMaas 升级后误覆盖新版本。
+- 旧版 `pdmaas-theme` 补丁可以自动检测并迁移为 `pdmaas-patch`。
+
+## 目录结构
+
+```text
+assets/          注入到 ~/.config/pdmaas-patch 的主题和脚本
+  theme.css      主题样式
+  theme.js       页面增强、高亮、滚动等逻辑
+  preload.js     首屏深色背景
+  layout-engine.js / layout-button.js  一键美化
+  sql-button.js  工具条与 SQL 生成
+bin/pdmaas-patch 管理命令
+lib/asar_patch.py  asar main.js 读写与补丁逻辑（仅依赖 python3）
+versions.json    补丁版本和兼容的 PDMaas 版本
+install.sh       安装引导脚本
+```
+
+## 注意
+
+- 目前主要面向 Linux 的 `/opt/PDMaas-Pro` 安装方式；其他路径可用 `--app-dir` 指定。
+- 补丁需要 `python3` 和 `curl`（远程安装时）；不需要 Node.js 或网络下载 npm 依赖。
+- 使用前请确认符合 PDMaas 的许可条款；本仓库只分发补丁脚本和主题资源，不包含 PDMaas 应用本体。
