@@ -981,7 +981,26 @@
     tip.className = 'pdmaas-settings-tip';
     tip.textContent = '按钮显示立即生效；SQL 默认选项会在下次打开 SQL 弹窗时使用。';
 
-    body.append(sectionTitle, grid, sqlSectionTitle, sqlRow, tip);
+    const perfSectionTitle = document.createElement('div');
+    perfSectionTitle.className = 'pdmaas-settings-section';
+    perfSectionTitle.textContent = '画布性能';
+    const perfLabel = document.createElement('label');
+    perfLabel.className = 'pdmaas-sql-related';
+    const flowCheck = document.createElement('input');
+    flowCheck.type = 'checkbox';
+    flowCheck.className = 'pdmaas-sql-related-check';
+    try { flowCheck.checked = localStorage.getItem('pdmaas-flow-enabled') !== '0'; } catch (e) { flowCheck.checked = true; }
+    flowCheck.addEventListener('change', () => {
+      try { localStorage.setItem('pdmaas-flow-enabled', flowCheck.checked ? '1' : '0'); } catch (e) {}
+      document.documentElement.classList.toggle('g-er-flow-off', !flowCheck.checked);
+      window.dispatchEvent(new CustomEvent('pdmaas-flow-change'));
+    });
+    perfLabel.append(flowCheck, document.createTextNode('启用选中关联流光效果（关闭后保留连线与字段高亮）'));
+    const perfTip = document.createElement('div');
+    perfTip.className = 'pdmaas-settings-tip';
+    perfTip.textContent = '拖动、平移或缩放画布时会自动暂停流光与连线阴影，减少大图掉帧。';
+
+    body.append(sectionTitle, grid, sqlSectionTitle, sqlRow, tip, perfSectionTitle, perfLabel, perfTip);
 
     const foot = document.createElement('div');
     foot.className = 'pdmaas-sql-footer';
@@ -992,6 +1011,9 @@
     resetBtn.addEventListener('click', () => {
       saveButtonVisibility(defaultButtonVisibility());
       saveSqlOptions({ schema: false, placeholder: '?', quote: '', joinType: 'LEFT', skipUnrelated: false, selectMode: 'all' });
+      try { localStorage.setItem('pdmaas-flow-enabled', '1'); } catch (e) {}
+      document.documentElement.classList.remove('g-er-flow-off');
+      window.dispatchEvent(new CustomEvent('pdmaas-flow-change'));
       applyToolbarVisibility();
       openSettingsModal();
     });

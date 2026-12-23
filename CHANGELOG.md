@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.18.0] - 2026-12-23
+
+### Performance
+
+- 关联高亮从“边几何长度/采样点 × 全量端口距离匹配”改为按边模型端点 `port` ID 直接查 DOM 端口，再映射字段行；完全去掉 `getTotalLength`、`getPointAtLength`、`getScreenCTM` 调用
+- 高亮刷新拆为“先统一读取布局、后统一写 class”两阶段，减少布局抖动；字段行识别不再使用 `:has()` 查询选择器
+- 增加选中/缩放/平移签名缓存，选中状态未变化时重复 click/keyup 不读端口与行布局；class 更新改为差量增删
+- `buildRgbIndex` 和 `hex2rgb` 增加缓存，避免每次替换颜色都重建 RGB 索引
+- `rewriteInline` 合并为单次 `querySelectorAll` 扫描；表头亮度直接按自身背景色计算（半透明时才向上合成），`entityTitleObserver.observe` 去重
+
+### Added / Changed
+
+- 滚轮缩放（wheel）和任意鼠标键拖动画布也进入 `.g-er-dragging` 拖拽态；拖拽/缩放期间同时关闭连线 `drop-shadow` 滤镜与流光动画
+- 设置弹窗新增“启用选中关联流光效果”开关（关闭后保留静态连线和字段高亮），配置持久化
+- 新增无第三方依赖的 Headless Chrome 画布高亮/拖拽态/流光回归测试 `tests/theme-canvas.test.py` 并接入 CI
+
 ## [1.17.0] - 2026-12-23
 
 ### Added

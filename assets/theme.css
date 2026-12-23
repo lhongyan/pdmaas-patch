@@ -303,6 +303,14 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
   animation-play-state: paused !important;
   display: none !important;
 }
+.g-er-dragging g.x6-cell.x6-edge.g-er-linked-edge path {
+  filter: none !important;
+}
+.g-er-flow-off g.x6-cell.x6-edge.g-er-flow-overlay,
+.g-er-flow-off path.g-er-flow-overlay {
+  display: none !important;
+  animation: none !important;
+}
 
 .pdmaas-custom-toolbar {
   position: absolute;

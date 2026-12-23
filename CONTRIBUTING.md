@@ -16,6 +16,7 @@
 bash -n install.sh bin/pdmaas-patch
 python3 -m py_compile lib/asar_patch.py tests/test_asar_patch.py
 python3 -m unittest discover -s tests -v
+python3 tests/theme-canvas.test.py
 node tests/sql-generator.test.js
 node tests/sql-button.test.js
 node tests/canvas-selection.test.js

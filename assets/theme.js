@@ -42,21 +42,31 @@
     '#b3b3b3': '#928374'  /* 分组虚线边框：深底上要看得见，用亮灰 */
   };
 
-  /* hex -> [r,g,b] */
+  /* hex -> [r,g,b]（带缓存） */
+  var hexRgbCache = {};
   function hex2rgb(hex) {
-    var h = hex.replace('#', '');
+    var key = String(hex).toLowerCase();
+    var cached = hexRgbCache[key];
+    if (cached) return cached;
+    var h = key.replace('#', '');
     if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
-    return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)];
+    cached = [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)];
+    hexRgbCache[key] = cached;
+    return cached;
   }
 
-  /* 把四张映射表索引成 "r,g,b" -> [r,g,b]，因为 cssText/getPropertyValue
-   * 序列化后 hex 统一变成 rgb()，必须按 rgb 匹配 */
+  /* 把映射表索引成 "r,g,b" -> [r,g,b]，每个 map 只构建一次 */
+  var rgbIndexCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
   function buildRgbIndex(map) {
+    if (rgbIndexCache && rgbIndexCache.has(map)) return rgbIndexCache.get(map);
     var idx = {};
     Object.keys(map).forEach(function (k) { idx[hex2rgb(k).join(',')] = hex2rgb(map[k]); });
-    Object.keys(MAP_ANY).forEach(function (k) {
-      if (!idx[hex2rgb(k).join(',')]) idx[hex2rgb(k).join(',')] = hex2rgb(MAP_ANY[k]);
-    });
+    if (map !== MAP_ANY) {
+      Object.keys(MAP_ANY).forEach(function (k) {
+        if (!idx[hex2rgb(k).join(',')]) idx[hex2rgb(k).join(',')] = hex2rgb(MAP_ANY[k]);
+      });
+    }
+    if (rgbIndexCache) rgbIndexCache.set(map, idx);
     return idx;
   }
 
@@ -160,28 +170,49 @@
   }
 
   var entityTitleSelector = 'div.physical-entity-node-text[style*="background"]';
+  var observedTitles = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
   var entityTitleObserver = new MutationObserver(function (mutations) {
-    new Set(mutations.map(function (mutation) { return mutation.target; })).forEach(function (title) {
-      var background = title.style.backgroundColor;
+    var seen = [];
+    for (var i = 0; i < mutations.length; i++) {
+      var target = mutations[i].target;
+      if (seen.indexOf(target) !== -1) continue;
+      seen.push(target);
+      var background = target.style.backgroundColor;
       var mapped = replaceColor(background, MAP_BG, 'background-color');
       if (mapped !== background) {
-        title.style.setProperty('background-color', mapped, title.style.getPropertyPriority('background-color'));
+        target.style.setProperty('background-color', mapped, target.style.getPropertyPriority('background-color'));
       }
-      updateEntityTitleColor(title);
-    });
+      updateEntityTitleColor(target);
+    }
   });
 
+  function parseCssColor(str) {
+    if (!str) return null;
+    var m = String(str).trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (m) {
+      var rgb = hex2rgb(m[0]);
+      return { r: rgb[0], g: rgb[1], b: rgb[2], a: 1 };
+    }
+    m = String(str).trim().match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/i);
+    if (m) {
+      return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
+    }
+    return null;
+  }
+
   function updateEntityTitleColor(title) {
-    if (!title.style.backgroundColor) return;
-    var rgb = [0, 0, 0];
-    var remaining = 1;
-    for (var el = title; el && remaining > 0; el = el.parentElement) {
-      var color = getComputedStyle(el).backgroundColor.match(/^rgba?\(([^)]+)\)$/);
-      if (!color) continue;
-      var channels = color[1].split(',').map(Number);
-      var alpha = channels.length === 4 ? channels[3] : 1;
-      for (var i = 0; i < 3; i++) rgb[i] += channels[i] * alpha * remaining;
-      remaining *= 1 - alpha;
+    var own = parseCssColor(title.style.backgroundColor);
+    if (!own) return;
+    var rgb = [own.r * own.a, own.g * own.a, own.b * own.a];
+    var remaining = 1 - own.a;
+    if (remaining > 0.001) {
+      for (var el = title.parentElement; el && remaining > 0.001; el = el.parentElement) {
+        var c = parseCssColor(getComputedStyle(el).backgroundColor);
+        if (!c) continue;
+        var a = c.a * remaining;
+        rgb[0] += c.r * a; rgb[1] += c.g * a; rgb[2] += c.b * a;
+        remaining *= 1 - c.a;
+      }
     }
     var luminance = rgb.reduce(function (sum, channel, i) {
       var s = (channel + 255 * remaining) / 255;
@@ -194,7 +225,13 @@
     }
   }
 
-  /* 内联样式补一刀（hex 和 rgb() 写法都要覆盖） */
+  function observeTitle(title) {
+    if (observedTitles && observedTitles.has(title)) return;
+    if (observedTitles) observedTitles.add(title);
+    entityTitleObserver.observe(title, { attributes: true, attributeFilter: ['style'] });
+  }
+
+  /* 内联样式补一刀：合并为一次 querySelectorAll，避免每个新增节点多次全子树扫描 */
   function collectInlineTargets(root, selector, includeSelf) {
     var list = [];
     if (!root) return list;
@@ -208,32 +245,30 @@
 
   function rewriteInline(root, includeSelf) {
     var target = root || document;
-    var els = collectInlineTargets(target, '[style*="#"], [style*="rgb"]', includeSelf);
+    var combined = '[style*="#"], [style*="rgb"], [fill*="#"], [stroke*="#"], ' + entityTitleSelector + ', span[style*="background"]';
+    var els = collectInlineTargets(target, combined, includeSelf);
     for (var i = 0; i < els.length; i++) {
-      try { rewriteStyle(els[i].style); } catch (e) {}
-    }
-    collectInlineTargets(target, entityTitleSelector, includeSelf).forEach(function (title) {
-      updateEntityTitleColor(title);
-      entityTitleObserver.observe(title, { attributes: true, attributeFilter: ['style'] });
-    });
-    /* SVG 节点（关系图画布的实体框）：fill/stroke 属性 */
-    var svgs = collectInlineTargets(target, '[fill*="#"], [stroke*="#"]', includeSelf);
-    for (var j = 0; j < svgs.length; j++) {
-      var el = svgs[j];
-      ['fill', 'stroke'].forEach(function (attr) {
-        var v = el.getAttribute(attr);
-        if (v && v.indexOf('#') === 0) {
-          var mapped = replaceColor(v, MAP_BG, attr === 'fill' ? 'fill' : 'stroke');
-          if (mapped !== v) el.setAttribute(attr, mapped);
+      var el = els[i];
+      var styleText = el.getAttribute && el.getAttribute('style') || '';
+      if (el.style && (styleText.indexOf('#') !== -1 || styleText.indexOf('rgb') !== -1)) {
+        try { rewriteStyle(el.style); } catch (e) {}
+      }
+      if (el.matches && el.matches(entityTitleSelector)) {
+        updateEntityTitleColor(el);
+        observeTitle(el);
+      }
+      if (el.getAttribute) {
+        for (var a = 0; a < 2; a++) {
+          var attr = a === 0 ? 'fill' : 'stroke';
+          var v = el.getAttribute(attr);
+          if (v && v.indexOf('#') === 0) {
+            var mapped = replaceColor(v, MAP_BG, attr === 'fill' ? 'fill' : 'stroke');
+            if (mapped !== v) el.setAttribute(attr, mapped);
+          }
         }
-      });
-    }
-    /* 分组容器标题：app 给的内联 color 是空的，继承到深色后标题在深背景上隐形，强制亮色 */
-    var spans = collectInlineTargets(target, 'span[style*="background"]', includeSelf);
-    for (var k = 0; k < spans.length; k++) {
-      var sp = spans[k];
-      if (sp.closest && sp.closest('.x6-graph') && !sp.style.color) {
-        sp.style.color = '#ebdbb2';
+      }
+      if (el.tagName === 'SPAN' && styleText.indexOf('background') !== -1 && el.closest && el.closest('.x6-graph') && !el.style.color) {
+        el.style.color = '#ebdbb2';
       }
     }
   }
@@ -429,145 +464,281 @@
     return overlay;
   }
 
+  function findActiveGraph() {
+    var toolbars = document.querySelectorAll('.pdmaas-desgin-container-model-relation-relationtool');
+    for (var pass = 0; pass < 2; pass++) {
+      for (var i = 0; i < toolbars.length; i++) {
+        var tb = toolbars[i];
+        if (!tb || (pass === 0 && tb.getBoundingClientRect().width <= 0)) continue;
+        var key = Object.keys(tb).find(function (k) { return k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'); });
+        for (var f = key && tb[key]; f; f = f.return) {
+          var props = f.memoizedProps;
+          if (!props || typeof props.getGraph !== 'function') continue;
+          var g = null;
+          try { g = props.getGraph(); } catch (e) {}
+          if (g && typeof g.getEdges === 'function') return g;
+        }
+      }
+    }
+    return null;
+  }
+
+  function viewContainer(g, cell) {
+    try {
+      var view = (g.getCellView && g.getCellView(cell)) || (g.findViewByCell && g.findViewByCell(cell));
+      return view && (view.container || view.el);
+    } catch (e) { return null; }
+  }
+
+  function loadFlowEnabled() {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.getItem('pdmaas-flow-enabled') === '0') return false;
+    } catch (e) {}
+    return true;
+  }
+  var flowEnabled = loadFlowEnabled();
+  function applyFlowEnabledClass() {
+    document.documentElement.classList.toggle('g-er-flow-off', !flowEnabled);
+  }
+  applyFlowEnabledClass();
+  window.addEventListener('pdmaas-flow-change', function () {
+    flowEnabled = loadFlowEnabled();
+    applyFlowEnabledClass();
+    scheduleLinkedFields(true);
+  });
+  window.addEventListener('storage', function (e) {
+    if (e && e.key === 'pdmaas-flow-enabled') {
+      flowEnabled = loadFlowEnabled();
+      applyFlowEnabledClass();
+      scheduleLinkedFields(true);
+    }
+  });
+
+  function isFieldRowDiv(el) {
+    if (!el || !el.children || el.children.length !== 6) return false;
+    for (var i = 0; i < 6; i++) {
+      var c = el.children[i];
+      if (!c.classList || !c.classList.contains('physical-entity-node-text')) return false;
+    }
+    return true;
+  }
+
+  var lastLinkSig = '', pendingLinkForce = false;
+
   function refreshLinkedFields() {
-    linkedFieldRows.forEach(function (row) { row.classList.remove('g-er-linked-field'); });
-    linkedFieldRows = [];
-    linkedEdgeEls.forEach(function (el) { el.classList.remove('g-er-linked-edge'); });
-    linkedEdgeEls = [];
-    var keepFlow = new Set();
-
-    function pruneFlowOverlays() {
-      flowOverlays.forEach(function (entry, edgeEl) {
-        if (!keepFlow.has(edgeEl)) {
-          if (entry.overlay && entry.overlay.parentNode) entry.overlay.parentNode.removeChild(entry.overlay);
-          flowOverlays.delete(edgeEl);
-        }
-      });
+    var force = pendingLinkForce;
+    pendingLinkForce = false;
+    var g = findActiveGraph();
+    var graphRoot = (g && (g.svg || g.container)) || document;
+    var selDom = graphRoot.querySelectorAll ? graphRoot.querySelectorAll('g.x6-cell.x6-node.x6-node-selected, g.x6-node.x6-node-selected') : [];
+    var selectedIds = [];
+    if (g && g.getSelectedCells) {
+      try {
+        var sel = g.getSelectedCells() || [];
+        for (var s = 0; s < sel.length; s++) if (sel[s] && sel[s].isNode && sel[s].isNode()) selectedIds.push(String(sel[s].id));
+      } catch (err) {}
     }
-
-    var selectedNodes = Array.prototype.slice.call(document.querySelectorAll('g.x6-cell.x6-node.x6-node-selected'));
-    if (!selectedNodes.length) {
-      pruneFlowOverlays();
-      return;
-    }
-
-    var ports = [];
-    var portEls = document.querySelectorAll('g.x6-port .x6-port-body');
-    for (var i = 0; i < portEls.length; i++) {
-      var pid = portEls[i].getAttribute('port') || '';
-      if (!/^[0-9A-Fa-f-]+_(in|out)$/.test(pid)) continue;
-      var pr = portEls[i].getBoundingClientRect();
-      ports.push({
-        el: portEls[i],
-        node: portEls[i].closest('g.x6-cell.x6-node'),
-        x: pr.left + pr.width / 2,
-        y: pr.top + pr.height / 2
-      });
-    }
-
-    function nearestPort(pt) {
-      var best = null, bd = 1e9;
-      for (var i = 0; i < ports.length; i++) {
-        var d = Math.hypot(ports[i].x - pt.x, ports[i].y - pt.y);
-        if (d < bd) { bd = d; best = ports[i]; }
+    if (!selectedIds.length) {
+      for (var sd = 0; sd < selDom.length; sd++) {
+        var attrId = selDom[sd].getAttribute('data-cell-id');
+        if (attrId) selectedIds.push(String(attrId));
       }
-      return bd < 18 ? best : null;
     }
 
-    function rowForPort(portEl) {
-      var node = portEl.closest('g.x6-cell.x6-node');
-      if (!node) return null;
-      var pr = portEl.getBoundingClientRect();
-      var py = pr.top + pr.height / 2;
-      var rows = node.querySelectorAll('foreignObject div:has(> span.physical-entity-node-text:nth-child(6):last-child)');
-      var best = null, bd = 1e9;
-      for (var i = 0; i < rows.length; i++) {
-        var r = rows[i].getBoundingClientRect();
-        if (!r.height) continue;
-        var d = Math.abs(r.top + r.height / 2 - py);
-        if (d < bd) { bd = d; best = rows[i]; }
-      }
-      return bd < 16 ? best : null;
-    }
+    var sig = selectedIds.slice().sort().join(',') + '|' + selDom.length + '|' + (flowEnabled ? '1' : '0');
+    try {
+      var tr = g && g.translate && g.translate();
+      var sc = g && g.scale && g.scale();
+      if (tr) sig += '|' + tr.tx + ',' + tr.ty;
+      if (sc) sig += '|' + sc.sx + ',' + sc.sy;
+    } catch (ignore) {}
+    if (!force && sig === lastLinkSig) return;
+    lastLinkSig = sig;
 
-    var edges = document.querySelectorAll('g.x6-cell.x6-edge');
+    var nodes = g && g.getNodes ? g.getNodes() : [];
+    var edges = g && g.getEdges ? g.getEdges() : [];
+    var edgeDomById = new Map(), domNodeToId = new Map();
+    for (var i = 0; i < nodes.length; i++) {
+      var el = viewContainer(g, nodes[i]);
+      if (el) domNodeToId.set(el, String(nodes[i].id));
+    }
     for (var e = 0; e < edges.length; e++) {
-      var paths = edges[e].querySelectorAll('path');
-      var geom = null;
-      for (var p = 0; p < paths.length; p++) {
-        if (paths[p].classList && paths[p].classList.contains('g-er-flow-overlay')) continue;
-        var d = paths[p].getAttribute('d') || '';
-        if (!d) continue;
-        if (!geom) geom = paths[p];
-        if ((paths[p].getAttribute('stroke') || '') !== 'transparent') { geom = paths[p]; break; }
-      }
-      if (!geom) continue;
-      var total;
-      try { total = geom.getTotalLength(); } catch (err) { continue; }
-      if (!total) continue;
-      var m = geom.getScreenCTM();
-      if (!m) continue;
-
-      var endpointPorts = [];
-      var connected = false;
-      [0, total].forEach(function (len) {
-        var pt = geom.getPointAtLength(len);
-        var port = nearestPort({ x: m.a * pt.x + m.c * pt.y + m.e, y: m.b * pt.x + m.d * pt.y + m.f });
-        if (!port) return;
-        endpointPorts.push(port.el);
-        if (selectedNodes.indexOf(port.node) >= 0) connected = true;
-      });
-
-      if (!connected) continue;
-      if (!edges[e].classList.contains('g-er-linked-edge')) {
-        edges[e].classList.add('g-er-linked-edge');
-      }
-      linkedEdgeEls.push(edges[e]);
-      keepFlow.add(edges[e]);
-      var overlayEntry = flowOverlays.get(edges[e]);
-      if (!overlayEntry || !overlayEntry.overlay) {
-        overlayEntry = { overlay: createFlowOverlay(), d: '' };
-        flowOverlays.set(edges[e], overlayEntry);
-      }
-      var flowPath = overlayEntry.overlay;
-      if (flowPath.parentNode !== edges[e] || flowPath.previousElementSibling !== geom) {
-        geom.insertAdjacentElement('afterend', flowPath);
-      }
-      if (overlayEntry.d !== d || flowPath.getAttribute('d') !== d) {
-        flowPath.setAttribute('d', d);
-        overlayEntry.d = d;
-      }
-      endpointPorts.forEach(function (portEl) {
-        var row = rowForPort(portEl);
-        if (row && !row.classList.contains('g-er-linked-field')) {
-          row.classList.add('g-er-linked-field');
-          linkedFieldRows.push(row);
-        }
-      });
+      var edgeEl = viewContainer(g, edges[e]);
+      if (edgeEl) edgeDomById.set(String(edges[e].id), edgeEl);
     }
-    pruneFlowOverlays();
+    if (!selectedIds.length && selDom.length) {
+      for (var sd2 = 0; sd2 < selDom.length; sd2++) {
+        var mappedId = domNodeToId.get(selDom[sd2]);
+        if (mappedId) selectedIds.push(String(mappedId));
+      }
+    }
+
+    var keepFlow = new Set();
+    var nextRowSet = new Set(), nextEdgeList = [], overlayPlan = [];
+
+    if (selectedIds.length) {
+      var selectedSet = new Set(selectedIds);
+      var portEls = graphRoot.querySelectorAll('.x6-port-body');
+      var portByKey = new Map();
+      for (var p = 0; p < portEls.length; p++) {
+        var pid = portEls[p].getAttribute('port');
+        if (pid) portByKey.set(pid, portEls[p]);
+      }
+
+      // 第一阶段：只读 DOM，收集端口位置与候选字段行矩形，期间不改任何 class 或节点
+      var portY = new Map(), neededPortEls = new Set();
+      var connectedItems = [];
+      for (var m = 0; m < edges.length; m++) {
+        var em = edges[m];
+        var src = em.getSource ? em.getSource() : null;
+        var tgt = em.getTarget ? em.getTarget() : null;
+        if (!src || !tgt) continue;
+        if (!selectedSet.has(String(src.cell)) && !selectedSet.has(String(tgt.cell))) continue;
+        var sp = src.port != null ? portByKey.get(String(src.port)) : null;
+        var tp = tgt.port != null ? portByKey.get(String(tgt.port)) : null;
+        connectedItems.push({ m: em, ports: [sp, tp] });
+        if (sp) neededPortEls.add(sp);
+        if (tp) neededPortEls.add(tp);
+      }
+      neededPortEls.forEach(function (pe) {
+        var r = pe.getBoundingClientRect();
+        portY.set(pe, { y: r.top + r.height / 2, nodeEl: pe.closest ? pe.closest('g.x6-node') : null });
+      });
+
+      var rowsCache = new Map();
+      function rowRectsFor(nodeEl) {
+        if (!nodeEl) return [];
+        if (rowsCache.has(nodeEl)) return rowsCache.get(nodeEl);
+        var all = nodeEl.querySelectorAll('foreignObject div');
+        var list = [];
+        for (var r = 0; r < all.length; r++) {
+          if (!isFieldRowDiv(all[r])) continue;
+          var rr = all[r].getBoundingClientRect();
+          if (rr.height) list.push({ el: all[r], y: rr.top + rr.height / 2 });
+        }
+        rowsCache.set(nodeEl, list);
+        return list;
+      }
+
+      for (var ci = 0; ci < connectedItems.length; ci++) {
+        var item = connectedItems[ci];
+        var edgeDom = edgeDomById.get(String(item.m.id));
+        if (edgeDom) {
+          nextEdgeList.push(edgeDom);
+          if (flowEnabled) {
+            keepFlow.add(edgeDom);
+            var paths = edgeDom.querySelectorAll('path');
+            var geom = null;
+            for (var k = 0; k < paths.length; k++) {
+              var pk = paths[k];
+              if (pk.classList && pk.classList.contains('g-er-flow-overlay')) continue;
+              var d = pk.getAttribute('d') || '';
+              if (!d) continue;
+              if (!geom) geom = pk;
+              if ((pk.getAttribute('stroke') || '') !== 'transparent') { geom = pk; break; }
+            }
+            if (geom) overlayPlan.push({ edgeEl: edgeDom, geom: geom, d: geom.getAttribute('d') || '' });
+          }
+        }
+        item.ports.forEach(function (pe) {
+          if (!pe) return;
+          var info = portY.get(pe);
+          if (!info) return;
+          var rows = rowRectsFor(info.nodeEl);
+          var best = null, bd = 1e9;
+          for (var j = 0; j < rows.length; j++) {
+            var dist = Math.abs(rows[j].y - info.y);
+            if (dist < bd) { bd = dist; best = rows[j].el; }
+          }
+          if (best && bd < 16) nextRowSet.add(best);
+        });
+      }
+    }
+
+    // 第二阶段：统一做差量 class 更新与 overlay 更新
+    for (var r = 0; r < linkedFieldRows.length; r++) {
+      if (!nextRowSet.has(linkedFieldRows[r])) linkedFieldRows[r].classList.remove('g-er-linked-field');
+    }
+    nextRowSet.forEach(function (row) {
+      if (linkedFieldRows.indexOf(row) === -1) row.classList.add('g-er-linked-field');
+    });
+    linkedFieldRows = Array.from(nextRowSet);
+
+    var prevEdgeSet = new Set(linkedEdgeEls), nextEdgeSet = new Set(nextEdgeList);
+    linkedEdgeEls.forEach(function (el) {
+      if (!nextEdgeSet.has(el)) el.classList.remove('g-er-linked-edge');
+    });
+    nextEdgeList.forEach(function (el) {
+      if (!prevEdgeSet.has(el)) el.classList.add('g-er-linked-edge');
+    });
+    linkedEdgeEls = nextEdgeList;
+
+    if (flowEnabled) {
+      for (var op = 0; op < overlayPlan.length; op++) {
+        var plan = overlayPlan[op];
+        var overlayEntry = flowOverlays.get(plan.edgeEl);
+        if (!overlayEntry || !overlayEntry.overlay) {
+          overlayEntry = { overlay: createFlowOverlay(), d: '' };
+          flowOverlays.set(plan.edgeEl, overlayEntry);
+        }
+        var flowPath = overlayEntry.overlay;
+        if (flowPath.parentNode !== plan.edgeEl || flowPath.previousElementSibling !== plan.geom) {
+          plan.geom.insertAdjacentElement('afterend', flowPath);
+        }
+        if (overlayEntry.d !== plan.d || flowPath.getAttribute('d') !== plan.d) {
+          flowPath.setAttribute('d', plan.d);
+          overlayEntry.d = plan.d;
+        }
+      }
+    }
+
+    flowOverlays.forEach(function (entry, edgeEl) {
+      if (!keepFlow.has(edgeEl)) {
+        if (entry.overlay && entry.overlay.parentNode) entry.overlay.parentNode.removeChild(entry.overlay);
+        flowOverlays.delete(edgeEl);
+      }
+    });
   }
 
-  function scheduleLinkedFields() {
+  function scheduleLinkedFields(force) {
+    if (force) pendingLinkForce = true;
     clearTimeout(linkedFieldTimer);
-    linkedFieldTimer = setTimeout(refreshLinkedFields, 80);
+    linkedFieldTimer = setTimeout(refreshLinkedFields, 60);
   }
 
-  document.addEventListener('pointerup', scheduleLinkedFields, true);
-  document.addEventListener('click', scheduleLinkedFields, true);
-  document.addEventListener('keyup', scheduleLinkedFields, true);
-  document.addEventListener('mousedown', function (e) {
-    if (e.button !== 0 || dragActive) return;
-    if (!e.target || !e.target.closest || !e.target.closest('.x6-graph')) return;
+  document.addEventListener('pointerup', function () { scheduleLinkedFields(false); }, true);
+  document.addEventListener('click', function () { scheduleLinkedFields(false); }, true);
+  document.addEventListener('keyup', function (e) {
+    if (e.target && e.target.closest && e.target.closest('#pdmaas-sql-modal, .pdmaas-sql-output, input, textarea')) return;
+    scheduleLinkedFields(false);
+  }, true);
+  window.addEventListener('resize', function () { scheduleLinkedFields(true); });
+
+  var wheelTimer = null;
+  function startFlowDrag() {
+    if (dragActive) return;
     dragActive = true;
     document.documentElement.classList.add('g-er-dragging');
+  }
+  document.addEventListener('mousedown', function (e) {
+    if (!e.target || !e.target.closest || !e.target.closest('.x6-graph')) return;
+    startFlowDrag();
   }, true);
+  document.addEventListener('wheel', function (e) {
+    if (!e.target || !e.target.closest || !e.target.closest('.x6-graph')) return;
+    startFlowDrag();
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(endFlowDrag, 180);
+  }, { passive: true, capture: true });
+
   function endFlowDrag() {
+    clearTimeout(wheelTimer);
+    wheelTimer = null;
     if (!dragActive) return;
     dragActive = false;
     document.documentElement.classList.remove('g-er-dragging');
     flushIncrementalInline();
-    scheduleLinkedFields();
+    scheduleLinkedFields(true);
   }
   window.addEventListener('mouseup', endFlowDrag, true);
   window.addEventListener('pointerup', endFlowDrag, true);
