@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.11.2
+  | bash -s -- --ref v1.12.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -87,7 +87,7 @@ pdmaas-patch install-launcher --desktop --replace-existing
 - 画布关系图一键美化（紧凑排布、曲线连线、避免节点重叠）
 - 选中节点及其关联节点/连线高亮、数据流动效果
 - 画布独立图标工具条：一键美化、生成关联查询 SQL、复制表名、查询语句、删除语句、更新语句、插入语句
-- 删除/更新优先按主键，无主键时回退到唯一索引
+- 删除/更新优先按主键，无主键时回退到唯一索引；单表有多个可用键时可手动切换“定位键”
 - 插入语句自动填入字段默认值，跳过自增字段
 - 预览弹窗支持切换是否带 schema 前缀，以及 `?` / `:name` / `#{name}` 占位符风格
 - 支持标识符引用风格切换：无引用、反引号（MySQL）、双引号（PostgreSQL/Oracle）

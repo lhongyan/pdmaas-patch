@@ -976,6 +976,9 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
 #pdmaas-sql-modal .pdmaas-sql-option-select:focus {
   border-color: var(--g-aqua);
 }
+#pdmaas-sql-modal .pdmaas-sql-key-select {
+  max-width: 280px;
+}
 #pdmaas-sql-modal .pdmaas-sql-count {
   margin-left: auto;
   color: #a89984;

@@ -5,7 +5,7 @@
   'use strict';
   const {
     generateSelectSql, generateStatements, generateQuerySql, generateDeleteSql,
-    generateUpdateSql, generateInsertSql, resolveRowKey, formatDefaultValue
+    generateUpdateSql, generateInsertSql, listRowKeys, resolveRowKey, formatDefaultValue
   } = generator;
   const toolbarClass = 'pdmaas-desgin-container-model-relation-relationtool';
   const selector = '.' + toolbarClass;
@@ -442,6 +442,7 @@
 
   function openPreviewModal(config) {
     const state = loadSqlOptions();
+    state.keyId = '';
     closeModal();
     const overlay = document.createElement('div');
     overlay.id = 'pdmaas-sql-modal';
@@ -475,6 +476,31 @@
     const controls = document.createElement('div');
     controls.className = 'pdmaas-sql-controls';
     let hasControls = false;
+    if (config.showKey && Array.isArray(config.keyOptions) && config.keyOptions.length) {
+      const keyLabel = document.createElement('label');
+      keyLabel.className = 'pdmaas-sql-related';
+      keyLabel.append(document.createTextNode('定位键'));
+      const keySelect = document.createElement('select');
+      keySelect.className = 'pdmaas-sql-option-select pdmaas-sql-key-select';
+      const autoOption = document.createElement('option');
+      autoOption.value = '';
+      autoOption.textContent = '自动选择';
+      keySelect.appendChild(autoOption);
+      for (const key of config.keyOptions) {
+        const opt = document.createElement('option');
+        opt.value = key.id;
+        opt.textContent = key.label;
+        opt.title = key.label;
+        keySelect.appendChild(opt);
+      }
+      keySelect.addEventListener('change', () => {
+        state.keyId = keySelect.value;
+        render();
+      });
+      keyLabel.appendChild(keySelect);
+      controls.appendChild(keyLabel);
+      hasControls = true;
+    }
     if (config.showSchema) {
       const schemaLabel = document.createElement('label');
       schemaLabel.className = 'pdmaas-sql-related';
@@ -842,11 +868,14 @@
               }
               status.hidden = true;
               const suffix = tables.length === 1 ? tables[0].defKey : tables[0].defKey + ' 等 ' + tables.length + ' 张表';
+              const keyOptions = (def.kind === 'delete' || def.kind === 'update') ? listRowKeys(tables[0]) : [];
               openPreviewModal({
                 title: def.modalTitle + ' · ' + suffix,
                 showSchema: true,
                 showPlaceholder: def.kind !== 'query',
                 showQuote: true,
+                showKey: tables.length === 1 && keyOptions.length > 1,
+                keyOptions,
                 render: options => generateStatements(def.kind, tables, options)
               });
             });
@@ -902,7 +931,7 @@
 
   return {
     install, generateSelectSql, collectSelection, buildScope,
-    resolveRowKey, formatDefaultValue, generateQuerySql, generateDeleteSql,
+    listRowKeys, resolveRowKey, formatDefaultValue, generateQuerySql, generateDeleteSql,
     generateUpdateSql, generateInsertSql, generateStatements,
     loadButtonVisibility, saveButtonVisibility, defaultButtonVisibility
   };

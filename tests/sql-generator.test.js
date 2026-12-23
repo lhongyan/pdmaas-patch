@@ -32,4 +32,35 @@ assert.ok(direct.sql.includes('ON t1.`user_id` = t2.`id`'));
 const del = gen.generateStatements('delete', [t1]);
 assert.strictEqual(del.sql, 'DELETE FROM orders\nWHERE id = ?;');
 
+// explicit row key selection among primary key and unique indexes
+const keyed = {
+  id: 'k1', defKey: 't_keyed',
+  fields: [
+    { id: 'kf1', defKey: 'id', primaryKey: 1, autoIncrement: 1 },
+    { id: 'kf2', defKey: 'code', primaryKey: 0, notNull: 1 },
+    { id: 'kf3', defKey: 'name', primaryKey: 0, notNull: 1 }
+  ],
+  indexes: [
+    { id: 'idx-c', defKey: 'uk_code', type: 'UNIQUE', fields: [{ fieldId: 'kf2' }] },
+    { id: 'idx-n', defKey: 'uk_name', type: 'UNIQUE', fields: [{ fieldId: 'kf3' }] }
+  ]
+};
+const allKeys = gen.listRowKeys(keyed);
+assert.strictEqual(allKeys.length, 3);
+assert.strictEqual(allKeys[0].id, 'pk');
+const ukCode = allKeys.find(k => k.name === 'uk_code');
+assert.strictEqual(gen.resolveRowKey(keyed).fields[0].defKey, 'id');
+assert.strictEqual(gen.resolveRowKey(keyed, { keyId: ukCode.id }).fields[0].defKey, 'code');
+assert.strictEqual(
+  gen.generateStatements('delete', [keyed], { keyId: ukCode.id }).sql,
+  'DELETE FROM t_keyed\nWHERE code = ?;'
+);
+assert.strictEqual(
+  gen.generateStatements('update', [keyed], { keyId: 'pk' }).sql.includes('WHERE id = ?'),
+  true
+);
+// Unknown keyId falls back to default key
+assert.strictEqual(gen.resolveRowKey(keyed, { keyId: 'missing' }).kind, 'PRIMARY KEY');
+assert.strictEqual(typeof button.listRowKeys, 'function');
+
 console.log('sql-generator tests passed');

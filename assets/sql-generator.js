@@ -33,11 +33,20 @@
     return "'" + inner.replace(/'/g, "''") + "'";
   }
 
-  function resolveRowKey(table) {
+  function listRowKeys(table) {
     const fields = (table && table.fields) || [];
+    const result = [];
     const primary = fields.filter(f => f && (Number(f.primaryKey) === 1 || f.primaryKey === true));
-    if (primary.length) return { kind: 'PRIMARY KEY', name: 'PRIMARY', fields: primary };
-    const candidates = [];
+    if (primary.length) {
+      result.push({
+        id: 'pk',
+        kind: 'PRIMARY KEY',
+        name: 'PRIMARY',
+        label: '主键（' + primary.map(f => f.defKey).join(', ') + '）',
+        fields: primary
+      });
+    }
+    const uniqueCandidates = [];
     for (const idx of (table && table.indexes) || []) {
       if (String(idx && idx.type || '').toUpperCase() !== 'UNIQUE') continue;
       const columns = [];
@@ -52,16 +61,35 @@
         }
         columns.push(f);
       }
-      if (ok && columns.length) candidates.push({ kind: 'UNIQUE INDEX', name: idx.defKey || '', fields: columns });
+      if (ok && columns.length) {
+        const idxId = idx.id || idx.defKey || columns.map(f => f.defKey).join(',');
+        uniqueCandidates.push({
+          id: 'uk:' + idxId,
+          kind: 'UNIQUE INDEX',
+          name: idx.defKey || '',
+          label: '唯一索引' + (idx.defKey ? ' ' + idx.defKey : '') + '（' + columns.map(f => f.defKey).join(', ') + '）',
+          fields: columns
+        });
+      }
     }
-    if (!candidates.length) return null;
-    candidates.sort((a, b) => {
+    uniqueCandidates.sort((a, b) => {
       const aNotNull = a.fields.every(f => Number(f.notNull) === 1);
       const bNotNull = b.fields.every(f => Number(f.notNull) === 1);
       if (aNotNull !== bNotNull) return aNotNull ? -1 : 1;
       return a.fields.length - b.fields.length;
     });
-    return candidates[0];
+    return result.concat(uniqueCandidates);
+  }
+
+  function resolveRowKey(table, options) {
+    const keys = listRowKeys(table);
+    if (!keys.length) return null;
+    if (options && options.keyId) {
+      const chosen = keys.find(k => k.id === options.keyId);
+      if (chosen) return { kind: chosen.kind, name: chosen.name, fields: chosen.fields };
+    }
+    const chosen = keys[0];
+    return { kind: chosen.kind, name: chosen.name, fields: chosen.fields };
   }
 
   function keyNote(key) {
@@ -102,14 +130,14 @@
   }
 
   function generateDeleteSql(table, options) {
-    const key = resolveRowKey(table);
+    const key = resolveRowKey(table, options);
     if (!key) return { sql: '', warnings: ['表 ' + table.defKey + ' 无主键或唯一索引，无法生成删除语句'], note: '' };
     const where = key.fields.map(f => sqlColumn(f, options) + ' = ' + sqlPlaceholder(f, options)).join(' AND ');
     return { sql: 'DELETE FROM ' + sqlTableRef(table, options) + '\nWHERE ' + where + ';', warnings: [], note: keyNote(key) };
   }
 
   function generateUpdateSql(table, options) {
-    const key = resolveRowKey(table);
+    const key = resolveRowKey(table, options);
     if (!key) return { sql: '', warnings: ['表 ' + table.defKey + ' 无主键或唯一索引，无法生成更新语句'], note: '' };
     const keyFields = new Set(key.fields.map(f => f.defKey));
     const fields = (table.fields || []).filter(f => f && f.defKey && !keyFields.has(f.defKey) && !isAutoIncrement(f));
@@ -267,6 +295,7 @@
   return {
     fieldKey,
     formatDefaultValue,
+    listRowKeys,
     resolveRowKey,
     generateSelectSql,
     generateQuerySql,
