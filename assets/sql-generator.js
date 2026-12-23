@@ -8,6 +8,23 @@
     return field ? String(field.defKey || field.id || '') : '';
   }
 
+  function uniqueFieldsByName(fields) {
+    const seen = new Set();
+    const out = [];
+    for (const f of fields || []) {
+      const key = f && f.defKey ? String(f.defKey) : '';
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(f);
+    }
+    return out;
+  }
+
+  function safeAliasPart(value) {
+    const text = String(value || '').replace(/[^A-Za-z0-9_$]/g, '_');
+    return text || 'col';
+  }
+
   function isAutoIncrement(field) {
     return !!field && (Number(field.autoIncrement) === 1 || field.autoIncrement === true);
   }
@@ -36,7 +53,7 @@
   function listRowKeys(table) {
     const fields = (table && table.fields) || [];
     const result = [];
-    const primary = fields.filter(f => f && (Number(f.primaryKey) === 1 || f.primaryKey === true));
+    const primary = uniqueFieldsByName(fields).filter(f => Number(f.primaryKey) === 1 || f.primaryKey === true);
     if (primary.length) {
       result.push({
         id: 'pk',
@@ -157,7 +174,7 @@
     const key = resolveRowKey(table, options);
     if (!key) return { sql: '', warnings: ['表 ' + table.defKey + ' 无主键或唯一索引，无法生成更新语句'], note: '' };
     const keyFields = new Set(key.fields.map(f => f.defKey));
-    const baseFields = (table.fields || []).filter(f => f && f.defKey && !keyFields.has(f.defKey) && !isAutoIncrement(f));
+    const baseFields = uniqueFieldsByName((table.fields || []).filter(f => f && f.defKey && !keyFields.has(f.defKey) && !isAutoIncrement(f)));
     if (!baseFields.length) {
       return { sql: '', warnings: ['表 ' + table.defKey + ' 除主键或唯一索引外没有可更新字段，无法生成更新语句'], note: keyNote(key) };
     }
@@ -175,7 +192,7 @@
   }
 
   function generateInsertSql(table, options) {
-    let baseFields = (table.fields || []).filter(f => f && f.defKey && !isAutoIncrement(f));
+    let baseFields = uniqueFieldsByName((table.fields || []).filter(f => f && f.defKey && !isAutoIncrement(f)));
     if (!baseFields.length) return { sql: '', warnings: ['表 ' + table.defKey + ' 没有可插入字段，无法生成插入语句'], note: '' };
     if (options && options.insertMode === 'required') {
       baseFields = baseFields.filter(f => Number(f.notNull) === 1 || formatDefaultValue(f) !== null);
@@ -228,7 +245,7 @@
   }
 
   function generateDdlSql(table, options) {
-    const fields = ((table && table.fields) || []).filter(f => f && f.defKey);
+    const fields = uniqueFieldsByName(((table && table.fields) || []).filter(f => f && f.defKey));
     if (!fields.length) return { sql: '', warnings: ['表 ' + (table && table.defKey || '') + ' 没有字段，无法生成建表语句'], note: '' };
     const includeComments = !options || options.comments !== false;
     const lines = fields.map(f => {
@@ -381,16 +398,47 @@
     for (const j of joins) {
       if (!j.cross || !input.skipUnrelated) includedIds.add(j.tableId);
     }
-    const columns = [];
+    const columnEntries = [];
     for (const t of ordered) {
       if (!includedIds.has(t.id)) continue;
       const alias = aliases.get(t.id);
       const fields = (t.fields || []).map(fieldKey).filter(Boolean);
       if (!fields.length) {
-        columns.push('  ' + alias + '.*');
+        columnEntries.push({ alias, base: null, text: alias + '.*' });
         continue;
       }
-      for (const f of fields) columns.push('  ' + alias + '.' + sqlIdent(f, input));
+      for (const f of fields) columnEntries.push({ alias, base: f, text: alias + '.' + sqlIdent(f, input) });
+    }
+    const labelCounts = new Map();
+    const reservedLabels = new Set();
+    for (const entry of columnEntries) {
+      if (!entry.base) continue;
+      const key = entry.base.toLowerCase();
+      labelCounts.set(key, (labelCounts.get(key) || 0) + 1);
+      reservedLabels.add(key);
+    }
+    const usedLabels = new Set();
+    const columns = [];
+    for (const entry of columnEntries) {
+      if (!entry.base || input.dedupeColumns === false) {
+        columns.push('  ' + entry.text);
+        continue;
+      }
+      const key = entry.base.toLowerCase();
+      if ((labelCounts.get(key) || 0) <= 1) {
+        usedLabels.add(key);
+        columns.push('  ' + entry.text);
+        continue;
+      }
+      const baseAlias = safeAliasPart(entry.alias || 't') + '_' + safeAliasPart(entry.base);
+      let candidate = baseAlias;
+      let n = 2;
+      while (reservedLabels.has(candidate.toLowerCase()) || usedLabels.has(candidate.toLowerCase())) {
+        candidate = baseAlias + '_' + n;
+        n++;
+      }
+      usedLabels.add(candidate.toLowerCase());
+      columns.push('  ' + entry.text + ' AS ' + candidate);
     }
     const tableRef = t => sqlTableRef(t, input) + ' AS ' + aliases.get(t.id);
     const joinClause = input.joinType === 'INNER' ? 'INNER JOIN' : 'LEFT JOIN';

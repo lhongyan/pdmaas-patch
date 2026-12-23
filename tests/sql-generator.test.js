@@ -169,4 +169,40 @@ assert.ok(ddlFormatted.startsWith('CREATE TABLE `shop`.`t_order_ddl` ('));
 assert.ok(ddlFormatted.includes('`id` INT NOT NULL AUTO_INCREMENT'));
 assert.strictEqual(typeof button.generateDdlSql, 'function');
 
+// duplicate SELECT result column names get unique aliases
+const dupA = { id: 'da', defKey: 'a_dup', fields: [{ id: 'da1', defKey: 'id' }, { id: 'da2', defKey: 't1_id' }], indexes: [] };
+const dupB = { id: 'db', defKey: 'b_dup', fields: [{ id: 'db1', defKey: 'id' }, { id: 'db2', defKey: 'id' }], indexes: [] };
+const dupSql = gen.generateSelectSql({
+  tables: [dupA, dupB], relations: [], drivingTableId: 'da'
+}).sql;
+const selectLines = dupSql.split('\n').filter(l => l.trim().startsWith('t')).map(l => l.trim());
+assert.strictEqual(selectLines.length, 4);
+// Extract output column names after AS when present, else after dot
+const names = selectLines.map(l => {
+  const asMatch = l.match(/\sAS\s([^\s,;]+)$/);
+  if (asMatch) return asMatch[1].toLowerCase();
+  const dotMatch = l.match(/\.([^\s,;]+),?$/);
+  return (dotMatch ? dotMatch[1].replace(',', '') : l).toLowerCase();
+});
+assert.strictEqual(new Set(names).size, names.length, 'output column names must be unique: ' + names.join(','));
+assert.ok(dupSql.includes('t1.id AS t1_id_2')); // avoids collision with original t1_id field
+assert.ok(dupSql.includes('t2.id AS t2_id'));
+assert.ok(dupSql.includes('t2.id AS t2_id_2') || dupSql.includes('t2.id AS t2_id_3') || dupSql.includes('t2.id AS t2_id'));
+
+// duplicate metadata fields do not produce duplicate INSERT or DDL columns
+const dupMeta = {
+  id: 'dm', defKey: 'dm_table',
+  fields: [
+    { id: 'x1', defKey: 'id', primaryKey: 1 },
+    { id: 'x2', defKey: 'name' },
+    { id: 'x3', defKey: 'name' }
+  ],
+  indexes: []
+};
+const dmInsert = gen.generateStatements('insert', [dupMeta]).sql;
+assert.ok(!dmInsert.includes('name, name'));
+assert.ok(dmInsert.includes('(id, name)'));
+const dmDdl = gen.generateStatements('ddl', [dupMeta]).sql;
+assert.strictEqual((dmDdl.match(/\bname\b/g) || []).length, 1);
+
 console.log('sql-generator tests passed');
