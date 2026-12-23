@@ -12,7 +12,8 @@
     query: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-3.6-3.6"/><path d="M8 11h6"/><path d="M11 8v6"/></svg>',
     delete: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
     update: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4.2-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20z"/><path d="M13.5 7.5l3 3"/><path d="M4 20h5"/></svg>',
-    insert: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>'
+    insert: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg>'
   };
 
   function customToolbarFor(toolbar, create) {
@@ -138,6 +139,56 @@
         quote: options.quote || ''
       }));
     } catch (error) {}
+  }
+
+  const TOOLBAR_BUTTONS = [
+    ['beautify', '一键美化', '.pdmaas-beautify-control'],
+    ['sql', '生成SQL', '.pdmaas-sql-control'],
+    ['copy', '复制表名', '.pdmaas-extra-btn[data-kind="copy"]'],
+    ['query', '查询语句', '.pdmaas-extra-btn[data-kind="query"]'],
+    ['delete', '删除语句', '.pdmaas-extra-btn[data-kind="delete"]'],
+    ['update', '更新语句', '.pdmaas-extra-btn[data-kind="update"]'],
+    ['insert', '插入语句', '.pdmaas-extra-btn[data-kind="insert"]']
+  ];
+
+  function defaultButtonVisibility() {
+    const out = {};
+    for (const item of TOOLBAR_BUTTONS) out[item[0]] = true;
+    return out;
+  }
+
+  function loadButtonVisibility() {
+    const defaults = defaultButtonVisibility();
+    try {
+      if (typeof localStorage === 'undefined') return defaults;
+      const raw = localStorage.getItem('pdmaas-toolbar-buttons');
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return defaults;
+      for (const key of Object.keys(defaults)) {
+        if (typeof parsed[key] === 'boolean') defaults[key] = parsed[key];
+      }
+    } catch (error) {}
+    return defaults;
+  }
+
+  function saveButtonVisibility(visibility) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('pdmaas-toolbar-buttons', JSON.stringify(visibility));
+      }
+    } catch (error) {}
+  }
+
+  function applyToolbarVisibility() {
+    if (typeof document === 'undefined') return;
+    const visibility = loadButtonVisibility();
+    for (const bar of document.querySelectorAll('.' + customToolbarClass)) {
+      for (const item of TOOLBAR_BUTTONS) {
+        const el = bar.querySelector(item[2]);
+        if (el) el.style.display = visibility[item[0]] === false ? 'none' : '';
+      }
+    }
   }
 
   function sqlPlaceholder(field, options) {
@@ -796,6 +847,150 @@
     overlay.focus();
   }
 
+  function openSettingsModal() {
+    closeModal();
+    const visibility = loadButtonVisibility();
+    const sqlOptions = loadSqlOptions();
+    const overlay = document.createElement('div');
+    overlay.id = 'pdmaas-sql-modal';
+    overlay.addEventListener('mousedown', e => e.stopPropagation());
+    overlay.addEventListener('click', e => {
+      e.stopPropagation();
+      if (e.target === overlay) closeModal();
+    });
+    const dialog = document.createElement('div');
+    dialog.className = 'pdmaas-sql-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', '工具条与 SQL 设置');
+    dialog.addEventListener('mousedown', e => e.stopPropagation());
+
+    const header = document.createElement('div');
+    header.className = 'pdmaas-sql-header';
+    const title = document.createElement('div');
+    title.className = 'pdmaas-sql-title';
+    title.textContent = '工具条与 SQL 设置';
+    const closeIcon = document.createElement('button');
+    closeIcon.type = 'button';
+    closeIcon.className = 'pdmaas-sql-close';
+    closeIcon.textContent = '×';
+    closeIcon.title = '关闭';
+    closeIcon.addEventListener('click', closeModal);
+    header.append(title, closeIcon);
+
+    const body = document.createElement('div');
+    body.className = 'pdmaas-sql-body';
+    const sectionTitle = document.createElement('div');
+    sectionTitle.className = 'pdmaas-settings-section';
+    sectionTitle.textContent = '显示工具条按钮';
+    const grid = document.createElement('div');
+    grid.className = 'pdmaas-settings-grid';
+    for (const item of TOOLBAR_BUTTONS) {
+      const label = document.createElement('label');
+      label.className = 'pdmaas-sql-related';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.className = 'pdmaas-sql-related-check';
+      checkbox.checked = visibility[item[0]] !== false;
+      checkbox.addEventListener('change', () => {
+        visibility[item[0]] = checkbox.checked;
+        saveButtonVisibility(visibility);
+        applyToolbarVisibility();
+      });
+      label.append(checkbox, document.createTextNode(item[1]));
+      grid.appendChild(label);
+    }
+
+    const sqlSectionTitle = document.createElement('div');
+    sqlSectionTitle.className = 'pdmaas-settings-section';
+    sqlSectionTitle.textContent = 'SQL 默认选项';
+    const sqlRow = document.createElement('div');
+    sqlRow.className = 'pdmaas-sql-controls';
+    const schemaLabel = document.createElement('label');
+    schemaLabel.className = 'pdmaas-sql-related';
+    const schemaCheck = document.createElement('input');
+    schemaCheck.type = 'checkbox';
+    schemaCheck.className = 'pdmaas-sql-related-check';
+    schemaCheck.checked = sqlOptions.schema;
+    schemaCheck.addEventListener('change', () => {
+      sqlOptions.schema = schemaCheck.checked;
+      saveSqlOptions(sqlOptions);
+    });
+    schemaLabel.append(schemaCheck, document.createTextNode('带 schema 前缀'));
+    sqlRow.appendChild(schemaLabel);
+
+    const placeholderLabel = document.createElement('label');
+    placeholderLabel.className = 'pdmaas-sql-related';
+    placeholderLabel.append(document.createTextNode('占位符'));
+    const placeholderSelect = document.createElement('select');
+    placeholderSelect.className = 'pdmaas-sql-option-select';
+    for (const pair of [['?', '?'], [':name', ':name'], ['#{name}', '#{name}']]) {
+      const opt = document.createElement('option');
+      opt.value = pair[0];
+      opt.textContent = pair[1];
+      placeholderSelect.appendChild(opt);
+    }
+    placeholderSelect.value = sqlOptions.placeholder;
+    placeholderSelect.addEventListener('change', () => {
+      sqlOptions.placeholder = placeholderSelect.value;
+      saveSqlOptions(sqlOptions);
+    });
+    placeholderLabel.appendChild(placeholderSelect);
+    sqlRow.appendChild(placeholderLabel);
+
+    const quoteLabel = document.createElement('label');
+    quoteLabel.className = 'pdmaas-sql-related';
+    quoteLabel.append(document.createTextNode('引用'));
+    const quoteSelect = document.createElement('select');
+    quoteSelect.className = 'pdmaas-sql-option-select';
+    for (const pair of [['', '无'], ['backtick', '反引号 `'], ['double', '双引号 "']]) {
+      const opt = document.createElement('option');
+      opt.value = pair[0];
+      opt.textContent = pair[1];
+      quoteSelect.appendChild(opt);
+    }
+    quoteSelect.value = sqlOptions.quote;
+    quoteSelect.addEventListener('change', () => {
+      sqlOptions.quote = quoteSelect.value;
+      saveSqlOptions(sqlOptions);
+    });
+    quoteLabel.appendChild(quoteSelect);
+    sqlRow.appendChild(quoteLabel);
+
+    const tip = document.createElement('div');
+    tip.className = 'pdmaas-settings-tip';
+    tip.textContent = '按钮显示立即生效；SQL 默认选项会在下次打开 SQL 弹窗时使用。';
+
+    body.append(sectionTitle, grid, sqlSectionTitle, sqlRow, tip);
+
+    const foot = document.createElement('div');
+    foot.className = 'pdmaas-sql-footer';
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'pdmaas-sql-done';
+    resetBtn.textContent = '恢复默认';
+    resetBtn.addEventListener('click', () => {
+      saveButtonVisibility(defaultButtonVisibility());
+      saveSqlOptions({ schema: false, placeholder: '?', quote: '' });
+      applyToolbarVisibility();
+      openSettingsModal();
+    });
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'pdmaas-sql-copy';
+    closeBtn.textContent = '完成';
+    closeBtn.addEventListener('click', closeModal);
+    foot.append(resetBtn, closeBtn);
+
+    dialog.append(header, body, foot);
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+    currentModal = overlay;
+    bindModalKeyboard(overlay, dialog);
+    overlay.tabIndex = -1;
+    overlay.focus();
+  }
+
   function install() {
     let warnedMissingAnchor = false;
     function mount() {
@@ -914,6 +1109,25 @@
           extra.appendChild(status);
           bar.appendChild(extra);
         }
+        if (!bar.querySelector('.pdmaas-settings-control')) {
+          const settingsControl = document.createElement('span');
+          settingsControl.className = 'pdmaas-settings-control';
+          const settingsButton = document.createElement('button');
+          settingsButton.type = 'button';
+          settingsButton.className = 'pdmaas-extra-btn pdmaas-settings-btn';
+          settingsButton.innerHTML = ICONS.settings;
+          settingsButton.dataset.kind = 'settings';
+          settingsButton.dataset.tip = '设置：自定义工具条按钮和 SQL 默认选项';
+          settingsButton.setAttribute('aria-label', '工具条与 SQL 设置');
+          settingsButton.addEventListener('mousedown', e => e.stopPropagation());
+          settingsButton.addEventListener('click', e => {
+            e.stopPropagation();
+            openSettingsModal();
+          });
+          settingsControl.appendChild(settingsButton);
+          bar.appendChild(settingsControl);
+        }
+        applyToolbarVisibility();
       });
     }
     let frame;
@@ -943,6 +1157,7 @@
   return {
     install, generateSelectSql, collectSelection, buildScope,
     resolveRowKey, formatDefaultValue, generateQuerySql, generateDeleteSql,
-    generateUpdateSql, generateInsertSql, generateStatements
+    generateUpdateSql, generateInsertSql, generateStatements,
+    loadButtonVisibility, saveButtonVisibility, defaultButtonVisibility
   };
 });

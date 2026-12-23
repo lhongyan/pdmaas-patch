@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.9.1
+  | bash -s -- --ref v1.10.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -90,6 +90,7 @@ pdmaas-patch install-launcher --desktop --replace-existing
 - 预览弹窗支持切换是否带 schema 前缀，以及 `?` / `:name` / `#{name}` 占位符风格
 - 支持标识符引用风格切换：无引用、反引号（MySQL）、双引号（PostgreSQL/Oracle）
 - 生成关联查询 SELECT 同样支持 schema 前缀和引用风格；选项会记住上次选择
+- 工具条末尾有设置按钮：可单独显示/隐藏功能按钮，配置 SQL 默认选项或恢复默认
 
 ## 命令
 

@@ -188,4 +188,23 @@ const selectFormatted = mod.generateSelectSql({
 assert.ok(selectFormatted.sql.startsWith('SELECT\n  t1.`id`,'));
 assert.ok(selectFormatted.sql.endsWith('FROM `hdsp_dispatch`.`t_ds_project` AS t1;'));
 
+// toolbar button visibility config
+{
+  const store = new Map();
+  global.localStorage = {
+    getItem: k => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v))
+  };
+  assert.strictEqual(mod.loadButtonVisibility().insert, true);
+  const defaults = mod.defaultButtonVisibility();
+  defaults.insert = false;
+  defaults.delete = false;
+  mod.saveButtonVisibility(defaults);
+  const loaded = mod.loadButtonVisibility();
+  assert.strictEqual(loaded.insert, false);
+  assert.strictEqual(loaded.delete, false);
+  assert.strictEqual(loaded.query, true);
+  delete global.localStorage;
+}
+
 console.log('sql-button tests passed');
