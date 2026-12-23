@@ -14,6 +14,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Syntax checks
+        run: |
+          bash -n install.sh
+          bash -n bin/pdmaas-patch
+          python3 -m py_compile lib/asar_patch.py tests/test_asar_patch.py
+          for f in assets/*.js; do node --check "$f"; done
+
+      - name: Python tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Browser integration tests
+        run: |
+          python3 tests/theme-canvas.test.py
+          python3 tests/theme-ui.test.py
+          python3 tests/layout-worker.test.py
+
+      - name: Node tests
+        run: |
+          node tests/layout-async.test.js
+          node tests/sql-generator.test.js
+          node tests/sql-button.test.js
+          node tests/canvas-selection.test.js
+
       - name: Build release artifacts
         run: |
           VER="${GITHUB_REF_NAME#v}"

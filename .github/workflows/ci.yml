@@ -37,6 +37,7 @@ jobs:
       - name: Browser integration tests
         run: |
           python3 tests/theme-canvas.test.py
+          python3 tests/theme-ui.test.py
           python3 tests/layout-worker.test.py
 
       - name: Node tests

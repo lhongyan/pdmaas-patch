@@ -547,6 +547,19 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
   transition: width .12s linear;
 }
 
+/* 内置子标签 / 类型切换 / 表头筛选激活态（避免全局 [class*="header"] 覆盖其强调色与透明下划线） */
+.pdmaas-desgin-components-simpletab-header-item-active,
+.pdmaas-desgin-container-type-header-active {
+  color: var(--g-green) !important;
+  border-bottom-color: var(--g-green) !important;
+}
+.pdmaas-desgin-components-simpletab-header-item-normal {
+  border-bottom-color: transparent !important;
+}
+.pdmaas-desgin-components-table-body-header-filter-value {
+  color: var(--g-green) !important;
+}
+
 /* 极简扁平标签页样式（覆盖全局 [class*="header"] 误伤并移除右侧渐变遮罩） */
 .pdmaas-desgin-components-tab-header {
   background-color: #1d2021 !important;
@@ -1303,6 +1316,7 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
 }
 
 .pdmaas-desgin-components-message-container .pdmaas-desgin-components-message {
+  box-sizing: border-box !important;
   padding: 1px 8px !important;
   height: 24px !important;
   border-radius: 4px !important;
