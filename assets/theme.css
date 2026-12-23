@@ -963,6 +963,19 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
 #pdmaas-sql-modal .pdmaas-sql-driver:focus {
   border-color: var(--g-aqua);
 }
+#pdmaas-sql-modal .pdmaas-sql-option-select {
+  padding: 4px 8px;
+  background: #282828;
+  color: #ebdbb2;
+  border: 1px solid #504945;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+#pdmaas-sql-modal .pdmaas-sql-option-select:focus {
+  border-color: var(--g-aqua);
+}
 #pdmaas-sql-modal .pdmaas-sql-count {
   margin-left: auto;
   color: #a89984;

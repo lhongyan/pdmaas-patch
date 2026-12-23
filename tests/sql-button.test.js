@@ -129,6 +129,25 @@ assert.strictEqual(
   'DELETE FROM t_composite\nWHERE id = ? AND code = ?;'
 );
 
+// schema prefix and placeholder styles
+const withSchema = { ...project, schemaName: 'hdsp_dispatch' };
+assert.strictEqual(
+  mod.generateStatements('query', [withSchema], { schema: true }).sql,
+  'SELECT * FROM hdsp_dispatch.t_ds_project;'
+);
+assert.strictEqual(
+  mod.generateStatements('delete', [withSchema], { schema: true, placeholder: ':name' }).sql,
+  'DELETE FROM hdsp_dispatch.t_ds_project\nWHERE id = :id;'
+);
+assert.strictEqual(
+  mod.generateStatements('update', [project], { placeholder: '#{name}' }).sql,
+  'UPDATE t_ds_project\nSET\n  code = #{code},\n  name = #{name},\n  flag = #{flag},\n  note = #{note},\n  created_at = #{created_at}\nWHERE id = #{id};'
+);
+assert.strictEqual(
+  mod.generateStatements('insert', [project], { placeholder: ':name' }).sql,
+  "INSERT INTO t_ds_project\n  (code, name, flag, note, created_at)\nVALUES\n  (:code, 'x', 1, 'a''b', CURRENT_TIMESTAMP);"
+);
+
 // select generator still works
 const select = mod.generateSelectSql({
   tables: [project],

@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.5.0
+  | bash -s -- --ref v1.6.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -75,6 +75,7 @@ pdmaas-patch launch
 - 画布独立图标工具条：一键美化、生成关联查询 SQL、复制表名、查询语句、删除语句、更新语句、插入语句
 - 删除/更新优先按主键，无主键时回退到唯一索引
 - 插入语句自动填入字段默认值，跳过自增字段
+- 预览弹窗支持切换是否带 schema 前缀，以及 `?` / `:name` / `#{name}` 占位符风格
 
 ## 命令
 

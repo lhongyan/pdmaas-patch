@@ -93,18 +93,31 @@
     return '按' + label + '（' + key.fields.map(f => f.defKey).join(', ') + '）生成';
   }
 
-  function generateQuerySql(table) {
-    return { sql: 'SELECT * FROM ' + table.defKey + ';', warnings: [], note: '' };
+  function sqlTableRef(table, options) {
+    const schema = options && options.schema ? String(table.schemaName || '').trim() : '';
+    return schema ? schema + '.' + table.defKey : table.defKey;
   }
 
-  function generateDeleteSql(table) {
+  function sqlPlaceholder(field, options) {
+    const style = (options && options.placeholder) || '?';
+    const name = field && field.defKey || '';
+    if (style === ':name') return ':' + name;
+    if (style === '#{name}') return '#{' + name + '}';
+    return '?';
+  }
+
+  function generateQuerySql(table, options) {
+    return { sql: 'SELECT * FROM ' + sqlTableRef(table, options) + ';', warnings: [], note: '' };
+  }
+
+  function generateDeleteSql(table, options) {
     const key = resolveRowKey(table);
     if (!key) return { sql: '', warnings: ['表 ' + table.defKey + ' 无主键或唯一索引，无法生成删除语句'], note: '' };
-    const where = key.fields.map(f => f.defKey + ' = ?').join(' AND ');
-    return { sql: 'DELETE FROM ' + table.defKey + '\nWHERE ' + where + ';', warnings: [], note: keyNote(key) };
+    const where = key.fields.map(f => f.defKey + ' = ' + sqlPlaceholder(f, options)).join(' AND ');
+    return { sql: 'DELETE FROM ' + sqlTableRef(table, options) + '\nWHERE ' + where + ';', warnings: [], note: keyNote(key) };
   }
 
-  function generateUpdateSql(table) {
+  function generateUpdateSql(table, options) {
     const key = resolveRowKey(table);
     if (!key) return { sql: '', warnings: ['表 ' + table.defKey + ' 无主键或唯一索引，无法生成更新语句'], note: '' };
     const keyFields = new Set(key.fields.map(f => f.defKey));
@@ -112,16 +125,16 @@
     if (!fields.length) {
       return { sql: '', warnings: ['表 ' + table.defKey + ' 除主键或唯一索引外没有可更新字段，无法生成更新语句'], note: keyNote(key) };
     }
-    const setLines = fields.map((f, i) => '  ' + f.defKey + ' = ?' + (i < fields.length - 1 ? ',' : '')).join('\n');
-    const where = key.fields.map(f => f.defKey + ' = ?').join(' AND ');
+    const setLines = fields.map((f, i) => '  ' + f.defKey + ' = ' + sqlPlaceholder(f, options) + (i < fields.length - 1 ? ',' : '')).join('\n');
+    const where = key.fields.map(f => f.defKey + ' = ' + sqlPlaceholder(f, options)).join(' AND ');
     return {
-      sql: 'UPDATE ' + table.defKey + '\nSET\n' + setLines + '\nWHERE ' + where + ';',
+      sql: 'UPDATE ' + sqlTableRef(table, options) + '\nSET\n' + setLines + '\nWHERE ' + where + ';',
       warnings: [],
       note: keyNote(key)
     };
   }
 
-  function generateInsertSql(table) {
+  function generateInsertSql(table, options) {
     const fields = (table.fields || []).filter(f => f && f.defKey && !isAutoIncrement(f));
     if (!fields.length) return { sql: '', warnings: ['表 ' + table.defKey + ' 没有可插入字段，无法生成插入语句'], note: '' };
     const columns = [];
@@ -134,27 +147,27 @@
         values.push(literal);
         defaults.push(f.defKey + '=' + literal);
       } else {
-        values.push('?');
+        values.push(sqlPlaceholder(f, options));
       }
     }
     return {
-      sql: 'INSERT INTO ' + table.defKey + '\n  (' + columns.join(', ') + ')\nVALUES\n  (' + values.join(', ') + ');',
+      sql: 'INSERT INTO ' + sqlTableRef(table, options) + '\n  (' + columns.join(', ') + ')\nVALUES\n  (' + values.join(', ') + ');',
       warnings: [],
       note: defaults.length ? '已自动填入默认值：' + defaults.join('，') : ''
     };
   }
 
-  function generateStatements(kind, tables) {
+  function generateStatements(kind, tables, options) {
     const sqls = [];
     const warnings = [];
     const notes = [];
     const multi = (tables || []).length > 1;
     for (const t of tables || []) {
       let r;
-      if (kind === 'query') r = generateQuerySql(t);
-      else if (kind === 'delete') r = generateDeleteSql(t);
-      else if (kind === 'update') r = generateUpdateSql(t);
-      else if (kind === 'insert') r = generateInsertSql(t);
+      if (kind === 'query') r = generateQuerySql(t, options);
+      else if (kind === 'delete') r = generateDeleteSql(t, options);
+      else if (kind === 'update') r = generateUpdateSql(t, options);
+      else if (kind === 'insert') r = generateInsertSql(t, options);
       else return { sql: '', warnings: ['不支持的生成类型：' + kind], note: '' };
       if (r.sql) sqls.push(r.sql);
       for (const w of r.warnings || []) warnings.push(w);
@@ -555,7 +568,8 @@
     driverSelect.focus();
   }
 
-  function openPreviewModal(result) {
+  function openPreviewModal(config) {
+    const state = { schema: false, placeholder: '?' };
     closeModal();
     const overlay = document.createElement('div');
     overlay.id = 'pdmaas-sql-modal';
@@ -568,14 +582,14 @@
     dialog.className = 'pdmaas-sql-dialog';
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', result.title || 'SQL 预览');
+    dialog.setAttribute('aria-label', config.title || 'SQL 预览');
     dialog.addEventListener('mousedown', e => e.stopPropagation());
 
     const header = document.createElement('div');
     header.className = 'pdmaas-sql-header';
     const title = document.createElement('div');
     title.className = 'pdmaas-sql-title';
-    title.textContent = result.title || 'SQL 预览';
+    title.textContent = config.title || 'SQL 预览';
     const closeIcon = document.createElement('button');
     closeIcon.type = 'button';
     closeIcon.className = 'pdmaas-sql-close';
@@ -586,20 +600,55 @@
 
     const body = document.createElement('div');
     body.className = 'pdmaas-sql-body';
+    const controls = document.createElement('div');
+    controls.className = 'pdmaas-sql-controls';
+    let hasControls = false;
+    if (config.showSchema) {
+      const schemaLabel = document.createElement('label');
+      schemaLabel.className = 'pdmaas-sql-related';
+      const schemaCheck = document.createElement('input');
+      schemaCheck.type = 'checkbox';
+      schemaCheck.className = 'pdmaas-sql-related-check';
+      schemaCheck.checked = false;
+      schemaCheck.addEventListener('change', () => {
+        state.schema = schemaCheck.checked;
+        render();
+      });
+      schemaLabel.append(schemaCheck, document.createTextNode('带 schema 前缀'));
+      controls.appendChild(schemaLabel);
+      hasControls = true;
+    }
+    if (config.showPlaceholder) {
+      const placeholderLabel = document.createElement('label');
+      placeholderLabel.className = 'pdmaas-sql-related';
+      placeholderLabel.append(document.createTextNode('占位符'));
+      const placeholderSelect = document.createElement('select');
+      placeholderSelect.className = 'pdmaas-sql-option-select';
+      for (const item of [['?', '?（JDBC/MySQL）'], [':name', ':name（MyBatis）'], ['#{name}', '#{name}（MyBatis XML）']]) {
+        const opt = document.createElement('option');
+        opt.value = item[0];
+        opt.textContent = item[1];
+        placeholderSelect.appendChild(opt);
+      }
+      placeholderSelect.addEventListener('change', () => {
+        state.placeholder = placeholderSelect.value;
+        render();
+      });
+      placeholderLabel.appendChild(placeholderSelect);
+      controls.appendChild(placeholderLabel);
+      hasControls = true;
+    }
     const note = document.createElement('div');
     note.className = 'pdmaas-sql-note';
-    note.hidden = !result.note;
-    if (result.note) note.textContent = result.note;
+    note.hidden = true;
     const warning = document.createElement('div');
     warning.className = 'pdmaas-sql-warning';
-    warning.hidden = !(result.warnings && result.warnings.length);
-    if (result.warnings && result.warnings.length) warning.textContent = result.warnings.join('；');
+    warning.hidden = true;
     const sqlBox = document.createElement('textarea');
     sqlBox.className = 'pdmaas-sql-output';
     sqlBox.readOnly = true;
     sqlBox.spellcheck = false;
     sqlBox.wrap = 'off';
-    sqlBox.value = result.sql || '';
 
     const foot = document.createElement('div');
     foot.className = 'pdmaas-sql-footer';
@@ -607,7 +656,6 @@
     copyBtn.type = 'button';
     copyBtn.className = 'pdmaas-sql-copy';
     copyBtn.textContent = '复制 SQL';
-    copyBtn.disabled = !result.sql;
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'pdmaas-sql-done';
@@ -615,11 +663,23 @@
     closeBtn.addEventListener('click', closeModal);
     foot.append(copyBtn, closeBtn);
 
+    if (hasControls) body.appendChild(controls);
     body.append(note, warning, sqlBox);
     dialog.append(header, body, foot);
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
     currentModal = overlay;
+
+    function render() {
+      const result = config.render ? config.render(state) : config;
+      sqlBox.value = result.sql || '';
+      note.hidden = !result.note;
+      note.textContent = result.note || '';
+      warning.hidden = !(result.warnings && result.warnings.length);
+      warning.textContent = (result.warnings || []).join('；');
+      copyBtn.disabled = !result.sql;
+      copyBtn.textContent = '复制 SQL';
+    }
 
     copyBtn.addEventListener('click', () => {
       if (!sqlBox.value) return;
@@ -631,6 +691,7 @@
       });
     });
     bindModalKeyboard(overlay, dialog);
+    render();
     overlay.tabIndex = -1;
     overlay.focus();
   }
@@ -739,13 +800,12 @@
                 return;
               }
               status.hidden = true;
-              const result = generateStatements(def.kind, tables);
               const suffix = tables.length === 1 ? tables[0].defKey : tables[0].defKey + ' 等 ' + tables.length + ' 张表';
               openPreviewModal({
                 title: def.modalTitle + ' · ' + suffix,
-                sql: result.sql,
-                warnings: result.warnings,
-                note: result.note
+                showSchema: true,
+                showPlaceholder: def.kind !== 'query',
+                render: options => generateStatements(def.kind, tables, options)
               });
             });
             extra.appendChild(b);
