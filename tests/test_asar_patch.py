@@ -254,6 +254,40 @@ class AsarPatchTest(unittest.TestCase):
         self.assertEqual(inspect(app1 / "resources" / "app.asar")["state"], "clean")
         self.assertEqual(inspect(app2 / "resources" / "app.asar")["state"], "patched")
 
+    def test_launcher_install_replaces_and_restores(self):
+        home = self.tmp / "home"
+        apps = home / ".local" / "share" / "applications"
+        desktop = home / "Desktop"
+        apps.mkdir(parents=True)
+        desktop.mkdir(parents=True)
+        old_entry = apps / "pdmaas-old.desktop"
+        old_content = "[Desktop Entry]\nType=Application\nName=PDMaas\nExec=/opt/PDMaas-Pro/pdmaas-pro %U\nIcon=pdmaas-pro\n"
+        old_entry.write_text(old_content, encoding="utf-8")
+        env = dict(os.environ, HOME=str(home))
+        result = subprocess.run(
+            ["bash", str(BIN), "install-launcher", "--desktop", "--replace-existing", "--app-dir", "/opt/PDMaas-Pro"],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        launcher = apps / "pdmaas-patch.desktop"
+        self.assertTrue(launcher.exists())
+        launcher_text = launcher.read_text(encoding="utf-8")
+        self.assertIn("X-PDMAAS-PATCH=1", launcher_text)
+        self.assertIn("launch --app-dir", launcher_text)
+        self.assertTrue((desktop / "PDMaas.desktop").exists())
+        replaced = old_entry.read_text(encoding="utf-8")
+        self.assertIn("launch --app-dir", replaced)
+        self.assertTrue((apps / "pdmaas-old.desktop.pdmaas-patch.bak").exists())
+
+        result = subprocess.run(
+            ["bash", str(BIN), "uninstall-launcher"],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(launcher.exists())
+        self.assertFalse((desktop / "PDMaas.desktop").exists())
+        self.assertEqual(old_entry.read_text(encoding="utf-8"), old_content)
+
     def test_cli_detects_pdmaas_upgrade(self):
         config = self.tmp / "config"
         (config / "lib").mkdir(parents=True)

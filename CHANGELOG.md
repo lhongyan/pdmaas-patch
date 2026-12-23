@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.9.0] - 2026-12-23
+
+### Added
+
+- `pdmaas-patch install-launcher`：创建由 `pdmaas-patch launch` 接管的桌面启动项
+- `--desktop` 同时创建桌面快捷方式
+- `--replace-existing` 更新现有直连 `pdmaas-pro` 的 `.desktop` 启动项，并自动备份原文件
+- `pdmaas-patch uninstall-launcher`：删除启动项并还原被替换的旧启动项
+- 增加启动项替换与还原测试
+
 ## [1.8.0] - 2026-12-23
 
 ### Added

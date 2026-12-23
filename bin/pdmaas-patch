@@ -14,6 +14,8 @@ fi
 FORCE=0
 DRY_RUN=0
 UPDATE_CHECK=0
+INSTALL_DESKTOP=0
+REPLACE_EXISTING=0
 COMMAND=""
 TMP_ASAR=""
 LAUNCH_ARGS=()
@@ -27,21 +29,25 @@ usage() {
   --force         忽略版本兼容性检查、回滚保护或强制清理旧 asar 备份
   --dry-run       仅检查不写入（apply 时等价于 check）
   --check         仅检查更新不执行（update 时）
+  --desktop       install-launcher 同时创建桌面快捷方式
+  --replace-existing install-launcher 时更新已有直连 pdmaas-pro 的启动项
   --version       显示补丁版本
   -h, --help      显示帮助
 
 子命令:
-  apply           安装/更新补丁到 app.asar
-  check           只读预检：版本、锚点、补丁状态和资源
-  doctor          环境与补丁完整诊断
-  launch          启动前自动检查并应用补丁，然后启动 PDMaas
-                  可用 -- 透传 PDMaas 启动参数，例如 launch -- --inspect
-  restore         恢复 app.asar 中的原始 main.js
-  status          查看补丁和备份状态
-  update          检查 GitHub 最新版本并更新补丁
-  cleanup-legacy  清理旧版 pdmaas-theme 命令和配置资源
-  uninstall       恢复补丁并删除已安装的补丁资源
-  version         显示补丁版本
+  apply              安装/更新补丁到 app.asar
+  check              只读预检：版本、锚点、补丁状态和资源
+  doctor             环境与补丁完整诊断
+  launch             启动前自动检查并应用补丁，然后启动 PDMaas
+                     可用 -- 透传 PDMaas 启动参数，例如 launch -- --inspect
+  install-launcher   创建由 pdmaas-patch launch 接管的启动项
+  uninstall-launcher 删除启动项并还原被替换的旧启动项
+  restore            恢复 app.asar 中的原始 main.js
+  status             查看补丁和备份状态
+  update             检查 GitHub 最新版本并更新补丁
+  cleanup-legacy     清理旧版 pdmaas-theme 命令和配置资源
+  uninstall          恢复补丁并删除已安装的补丁资源
+  version            显示补丁版本
 EOF
 }
 
@@ -94,6 +100,14 @@ while [ $# -gt 0 ]; do
       ;;
     --check)
       UPDATE_CHECK=1
+      shift
+      ;;
+    --desktop)
+      INSTALL_DESKTOP=1
+      shift
+      ;;
+    --replace-existing)
+      REPLACE_EXISTING=1
       shift
       ;;
     --version|-V)
@@ -856,6 +870,183 @@ cmd_launch() {
   fi
 }
 
+launcher_bin_path() {
+  local candidate="${PDMAAS_PATCH_BIN:-$HOME/.local/bin/pdmaas-patch}"
+  if [ -x "$candidate" ]; then
+    printf '%s' "$candidate"
+    return 0
+  fi
+  command -v pdmaas-patch 2>/dev/null || true
+}
+
+launcher_icon() {
+  local file
+  for file in /usr/share/icons/hicolor/256x256/apps/pdmaas-pro.png /usr/share/icons/hicolor/128x128/apps/pdmaas-pro.png; do
+    if [ -f "$file" ]; then
+      printf '%s' "$file"
+      return 0
+    fi
+  done
+  printf '%s' 'pdmaas-pro'
+}
+
+launcher_desktop_dir() {
+  local dir=""
+  if command -v xdg-user-dir >/dev/null 2>&1; then
+    dir="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+  fi
+  if [ -z "$dir" ] || [ ! -d "$dir" ]; then
+    if [ -d "$HOME/桌面" ]; then
+      dir="$HOME/桌面"
+    else
+      dir="$HOME/Desktop"
+    fi
+  fi
+  printf '%s' "$dir"
+}
+
+replace_existing_launchers() {
+  local bin="$1"
+  local own_file="$2"
+  local dir file seen dirs ddir
+  ddir="$(launcher_desktop_dir)"
+  dirs=("$ddir" "$HOME/Desktop" "$HOME/桌面" "$HOME/.local/share/applications" "${XDG_DATA_HOME:-$HOME/.local/share}/applications")
+  seen=""
+  for dir in "${dirs[@]}"; do
+    [ -n "$dir" ] && [ -d "$dir" ] || continue
+    case ":$seen:" in
+      *":$dir:"*) continue ;;
+    esac
+    seen="$seen:$dir"
+    for file in "$dir"/*.desktop; do
+      [ -f "$file" ] || continue
+      [ "$file" = "$own_file" ] && continue
+      if grep -q 'X-PDMAAS-PATCH=1' "$file" 2>/dev/null; then
+        continue
+      fi
+      if grep -q 'launch --app-dir' "$file" 2>/dev/null; then
+        continue
+      fi
+      if ! grep -Eq '^Exec=.*(pdmaas-pro|PDMaas-Pro)' "$file" 2>/dev/null; then
+        continue
+      fi
+      if [ ! -f "$file.pdmaas-patch.bak" ]; then
+        cp -a "$file" "$file.pdmaas-patch.bak"
+      fi
+      if "$PYTHON" - "$file" "Exec=\"$bin\" launch --app-dir \"$APP_DIR\"" <<'PY'
+import sys
+path, exec_line = sys.argv[1], sys.argv[2]
+with open(path, 'r', encoding='utf-8') as f:
+    lines = f.readlines()
+out = []
+done = False
+for line in lines:
+    if not done and line.startswith('Exec='):
+        out.append(exec_line + '\n')
+        done = True
+    else:
+        out.append(line)
+if not done:
+    sys.exit(1)
+with open(path, 'w', encoding='utf-8') as f:
+    f.writelines(out)
+PY
+      then
+        echo "已更新现有启动项: $file（备份: $file.pdmaas-patch.bak）"
+      fi
+    done
+  done
+}
+
+cmd_install_launcher() {
+  if [ -z "$PYTHON" ] || [ ! -x "$PYTHON" ]; then
+    echo "错误: 需要 python3 才能安装启动项" >&2
+    exit 1
+  fi
+  local bin icon apps_dir desktop_file
+  bin="$(launcher_bin_path)"
+  if [ -z "$bin" ]; then
+    echo "错误: 找不到 pdmaas-patch 可执行文件" >&2
+    exit 1
+  fi
+  icon="$(launcher_icon)"
+  apps_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+  mkdir -p "$apps_dir"
+  desktop_file="$apps_dir/pdmaas-patch.desktop"
+  cat > "$desktop_file" <<EOF
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=PDMaas
+Comment=PDMaas 建模工具（由 pdmaas-patch 启动）
+Exec="$bin" launch --app-dir "$APP_DIR"
+Icon=$icon
+Terminal=false
+Categories=Development;Database;
+X-PDMAAS-PATCH=1
+EOF
+  chmod 644 "$desktop_file"
+  echo "已创建启动项: $desktop_file"
+  if [ "$INSTALL_DESKTOP" = "1" ]; then
+    local ddir dfile
+    ddir="$(launcher_desktop_dir)"
+    mkdir -p "$ddir"
+    dfile="$ddir/PDMaas.desktop"
+    cp "$desktop_file" "$dfile"
+    chmod 755 "$dfile"
+    if command -v gio >/dev/null 2>&1; then
+      gio set "$dfile" metadata::trusted true >/dev/null 2>&1 || true
+    fi
+    echo "已创建桌面快捷方式: $dfile"
+  fi
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q "$apps_dir" 2>/dev/null || true
+  fi
+  if [ "$REPLACE_EXISTING" = "1" ]; then
+    replace_existing_launchers "$bin" "$desktop_file"
+  fi
+}
+
+cmd_uninstall_launcher() {
+  local removed=0 apps_dir desktop_file ddir dfile dir file seen dirs
+  apps_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+  desktop_file="$apps_dir/pdmaas-patch.desktop"
+  if [ -f "$desktop_file" ] && grep -q 'X-PDMAAS-PATCH=1' "$desktop_file"; then
+    rm -f "$desktop_file"
+    echo "已删除启动项: $desktop_file"
+    removed=1
+  fi
+  ddir="$(launcher_desktop_dir)"
+  dfile="$ddir/PDMaas.desktop"
+  if [ -f "$dfile" ] && grep -q 'X-PDMAAS-PATCH=1' "$dfile"; then
+    rm -f "$dfile"
+    echo "已删除桌面快捷方式: $dfile"
+    removed=1
+  fi
+  dirs=("$ddir" "$HOME/Desktop" "$HOME/桌面" "$HOME/.local/share/applications" "$apps_dir")
+  seen=""
+  for dir in "${dirs[@]}"; do
+    [ -n "$dir" ] && [ -d "$dir" ] || continue
+    case ":$seen:" in
+      *":$dir:"*) continue ;;
+    esac
+    seen="$seen:$dir"
+    for file in "$dir"/*.desktop.pdmaas-patch.bak; do
+      [ -f "$file" ] || continue
+      local original="${file%.pdmaas-patch.bak}"
+      mv -f "$file" "$original"
+      echo "已还原启动项: $original"
+      removed=1
+    done
+  done
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q "$apps_dir" 2>/dev/null || true
+  fi
+  if [ "$removed" = "0" ]; then
+    echo "未发现 pdmaas-patch 启动项"
+  fi
+}
+
 cmd_uninstall() {
   if [ -n "$PYTHON" ] && [ -x "$PYTHON" ] && [ -f "$LIB" ] && [ -f "$ASAR" ]; then
     migrate_legacy_state
@@ -879,6 +1070,8 @@ case "$COMMAND" in
   check)          cmd_check ;;
   doctor)         cmd_doctor ;;
   launch)         cmd_launch ;;
+  install-launcher)   cmd_install_launcher ;;
+  uninstall-launcher) cmd_uninstall_launcher ;;
   restore)        cmd_restore ;;
   status)         cmd_status ;;
   update)         cmd_update ;;

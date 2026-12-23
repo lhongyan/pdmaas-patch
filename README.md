@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.8.0
+  | bash -s -- --ref v1.9.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -71,6 +71,14 @@ pdmaas-patch launch
 pdmaas-patch launch -- --inspect   # 透传启动参数给 PDMaas
 ```
 
+如果希望应用菜单/桌面快捷方式也走自动检查入口：
+
+```bash
+pdmaas-patch install-launcher --desktop --replace-existing
+```
+
+`--replace-existing` 只会处理用户目录下 `Exec` 指向 `pdmaas-pro` 的 `.desktop` 文件，替换前会备份为 `.pdmaas-patch.bak`；`uninstall-launcher` 会删除新建启动项并还原这些备份。
+
 ## 功能
 
 - Gruvbox 深色主题及首屏深色启动
@@ -90,6 +98,9 @@ pdmaas-patch status          # 查看补丁状态、PDMaas 版本和备份
 pdmaas-patch check           # 只读预检：版本、锚点、资源、补丁状态
 pdmaas-patch doctor          # 环境、资源、语法、运行状态和旧版残留诊断
 pdmaas-patch launch          # 启动前自动检查/补丁，然后启动 PDMaas
+pdmaas-patch install-launcher    # 创建由 launch 接管的启动项
+pdmaas-patch install-launcher --desktop --replace-existing  # 同时创建桌面快捷方式并替换旧启动项
+pdmaas-patch uninstall-launcher  # 删除启动项并还原被替换的旧启动项
 pdmaas-patch apply           # 应用补丁（已安装时不会重复修改）
 pdmaas-patch apply --dry-run # 等价于 check，不写入
 pdmaas-patch restore         # 恢复原始 main.js
