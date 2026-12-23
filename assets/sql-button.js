@@ -561,6 +561,67 @@
       controls.appendChild(quoteLabel);
       hasControls = true;
     }
+    let fieldsDetails = null;
+    if (config.showFields && Array.isArray(config.fieldOptions) && config.fieldOptions.length) {
+      const allKeys = config.fieldOptions.map(f => f.defKey);
+      state.fields = allKeys.slice();
+      fieldsDetails = document.createElement('details');
+      fieldsDetails.className = 'pdmaas-sql-fields';
+      const summary = document.createElement('summary');
+      const refreshSummary = () => {
+        summary.textContent = '字段选择（已选 ' + state.fields.length + '/' + allKeys.length + ' 项）';
+      };
+      fieldsDetails.appendChild(summary);
+      const wrap = document.createElement('div');
+      wrap.className = 'pdmaas-sql-fields-wrap';
+      const actions = document.createElement('div');
+      actions.className = 'pdmaas-sql-fields-actions';
+      const selectAllBtn = document.createElement('button');
+      selectAllBtn.type = 'button';
+      selectAllBtn.className = 'pdmaas-sql-done';
+      selectAllBtn.textContent = '全选';
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'pdmaas-sql-done';
+      clearBtn.textContent = '清空';
+      actions.append(selectAllBtn, clearBtn);
+      const grid = document.createElement('div');
+      grid.className = 'pdmaas-sql-fields-grid';
+      const boxes = [];
+      for (const field of config.fieldOptions) {
+        const label = document.createElement('label');
+        label.className = 'pdmaas-sql-related';
+        label.title = field.label;
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'pdmaas-sql-related-check';
+        cb.checked = true;
+        cb.dataset.field = field.defKey;
+        cb.addEventListener('change', () => {
+          state.fields = boxes.filter(b => b.checked).map(b => b.dataset.field);
+          refreshSummary();
+          render();
+        });
+        label.append(cb, document.createTextNode(field.label));
+        grid.appendChild(label);
+        boxes.push(cb);
+      }
+      selectAllBtn.addEventListener('click', () => {
+        for (const cb of boxes) cb.checked = true;
+        state.fields = allKeys.slice();
+        refreshSummary();
+        render();
+      });
+      clearBtn.addEventListener('click', () => {
+        for (const cb of boxes) cb.checked = false;
+        state.fields = [];
+        refreshSummary();
+        render();
+      });
+      wrap.append(actions, grid);
+      fieldsDetails.appendChild(wrap);
+      refreshSummary();
+    }
     const note = document.createElement('div');
     note.className = 'pdmaas-sql-note';
     note.hidden = true;
@@ -587,6 +648,7 @@
     foot.append(copyBtn, closeBtn);
 
     if (hasControls) body.appendChild(controls);
+    if (fieldsDetails) body.appendChild(fieldsDetails);
     body.append(note, warning, sqlBox);
     dialog.append(header, body, foot);
     overlay.appendChild(dialog);
@@ -869,6 +931,14 @@
               status.hidden = true;
               const suffix = tables.length === 1 ? tables[0].defKey : tables[0].defKey + ' 等 ' + tables.length + ' 张表';
               const keyOptions = (def.kind === 'delete' || def.kind === 'update') ? listRowKeys(tables[0]) : [];
+              const fieldOptions = (tables.length === 1 && (def.kind === 'insert' || def.kind === 'update'))
+                ? (tables[0].fields || [])
+                  .filter(f => f && f.defKey && !(Number(f.autoIncrement) === 1 || f.autoIncrement === true))
+                  .map(f => ({
+                    defKey: f.defKey,
+                    label: f.defName && f.defName !== f.defKey ? f.defKey + '（' + f.defName + '）' : f.defKey
+                  }))
+                : [];
               openPreviewModal({
                 title: def.modalTitle + ' · ' + suffix,
                 showSchema: true,
@@ -876,6 +946,8 @@
                 showQuote: true,
                 showKey: tables.length === 1 && keyOptions.length > 1,
                 keyOptions,
+                showFields: fieldOptions.length > 0,
+                fieldOptions,
                 render: options => generateStatements(def.kind, tables, options)
               });
             });

@@ -63,4 +63,17 @@ assert.strictEqual(
 assert.strictEqual(gen.resolveRowKey(keyed, { keyId: 'missing' }).kind, 'PRIMARY KEY');
 assert.strictEqual(typeof button.listRowKeys, 'function');
 
+// field selection for insert/update
+assert.strictEqual(
+  gen.generateStatements('insert', [t1], { fields: ['user_id'] }).sql,
+  'INSERT INTO orders\n  (user_id)\nVALUES\n  (?);'
+);
+assert.strictEqual(
+  gen.generateStatements('update', [t1], { fields: ['user_id'] }).sql,
+  'UPDATE orders\nSET\n  user_id = ?\nWHERE id = ?;'
+);
+const emptySelection = gen.generateStatements('insert', [t1], { fields: [] });
+assert.strictEqual(emptySelection.sql, '');
+assert.ok(emptySelection.warnings[0].includes('未选择'));
+
 console.log('sql-generator tests passed');

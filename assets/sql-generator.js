@@ -136,13 +136,23 @@
     return { sql: 'DELETE FROM ' + sqlTableRef(table, options) + '\nWHERE ' + where + ';', warnings: [], note: keyNote(key) };
   }
 
+  function filterSelectedFields(fields, options) {
+    if (!options || !Array.isArray(options.fields)) return fields;
+    const selected = new Set(options.fields.map(String));
+    return fields.filter(f => selected.has(f.defKey));
+  }
+
   function generateUpdateSql(table, options) {
     const key = resolveRowKey(table, options);
     if (!key) return { sql: '', warnings: ['表 ' + table.defKey + ' 无主键或唯一索引，无法生成更新语句'], note: '' };
     const keyFields = new Set(key.fields.map(f => f.defKey));
-    const fields = (table.fields || []).filter(f => f && f.defKey && !keyFields.has(f.defKey) && !isAutoIncrement(f));
-    if (!fields.length) {
+    const baseFields = (table.fields || []).filter(f => f && f.defKey && !keyFields.has(f.defKey) && !isAutoIncrement(f));
+    if (!baseFields.length) {
       return { sql: '', warnings: ['表 ' + table.defKey + ' 除主键或唯一索引外没有可更新字段，无法生成更新语句'], note: keyNote(key) };
+    }
+    const fields = filterSelectedFields(baseFields, options);
+    if (!fields.length) {
+      return { sql: '', warnings: ['表 ' + table.defKey + ' 未选择可更新字段，请至少选择一个字段'], note: keyNote(key) };
     }
     const setLines = fields.map((f, i) => '  ' + sqlColumn(f, options) + ' = ' + sqlPlaceholder(f, options) + (i < fields.length - 1 ? ',' : '')).join('\n');
     const where = key.fields.map(f => sqlColumn(f, options) + ' = ' + sqlPlaceholder(f, options)).join(' AND ');
@@ -154,8 +164,10 @@
   }
 
   function generateInsertSql(table, options) {
-    const fields = (table.fields || []).filter(f => f && f.defKey && !isAutoIncrement(f));
-    if (!fields.length) return { sql: '', warnings: ['表 ' + table.defKey + ' 没有可插入字段，无法生成插入语句'], note: '' };
+    const baseFields = (table.fields || []).filter(f => f && f.defKey && !isAutoIncrement(f));
+    if (!baseFields.length) return { sql: '', warnings: ['表 ' + table.defKey + ' 没有可插入字段，无法生成插入语句'], note: '' };
+    const fields = filterSelectedFields(baseFields, options);
+    if (!fields.length) return { sql: '', warnings: ['表 ' + table.defKey + ' 未选择要插入的字段，请至少选择一个字段'], note: '' };
     const columns = [];
     const values = [];
     const defaults = [];
