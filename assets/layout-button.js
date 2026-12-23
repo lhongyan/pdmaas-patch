@@ -259,14 +259,16 @@
         edge.setConnector('normal');
         const src=edge.getSource(), tgt=edge.getTarget();
         const collapsed = port => /^more_(in|out)$/.test(port || '');
-        if (src && src.port && !collapsed(src.port)) {
+        if (src && src.port) {
           const node=graph.getCellById(src.cell);
-          const want=canonicalPort(node, src.port, 'out');
+          let want = r.sourcePort && node && node.hasPort && node.hasPort(r.sourcePort) ? r.sourcePort : null;
+          if (!want && !collapsed(src.port)) want = canonicalPort(node, src.port, 'out');
           if (want && want !== src.port) edge.setSource({...src, port:want});
         }
-        if (tgt && tgt.port && !collapsed(tgt.port)) {
+        if (tgt && tgt.port) {
           const node=graph.getCellById(tgt.cell);
-          const want=canonicalPort(node, tgt.port, 'in');
+          let want = r.targetPort && node && node.hasPort && node.hasPort(r.targetPort) ? r.targetPort : null;
+          if (!want && !collapsed(tgt.port)) want = canonicalPort(node, tgt.port, 'in');
           if (want && want !== tgt.port) edge.setTarget({...tgt, port:want});
         }
         edge.setVertices((r.polyline || r.points || []).slice());

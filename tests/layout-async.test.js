@@ -231,4 +231,63 @@ function makeCase(n, m) {
     assert.strictEqual(fgLegacy.batches, 1, 'idempotent second call does not batch again');
   }
 
+
+  // Regression: writePlan must keep engine-chosen sourcePort/targetPort so curve vertices match bound ports
+  {
+    let seed = 7; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    let caseIn = null;
+    for (let trial = 0; trial < 60 && !caseIn; trial++) {
+      const nodes = [], edges = [];
+      for (let i = 0; i < 8; i++) {
+        nodes.push({ id: 't' + i, x: rnd() * 1200, y: rnd() * 900, width: 400, height: 200,
+          ports: { f0_in: { x: 0, y: 50 }, f0_out: { x: 400, y: 50 }, f1_in: { x: 0, y: 80 }, f1_out: { x: 400, y: 80 } } });
+      }
+      for (let e = 0; e < 10; e++) {
+        const si = Math.floor(rnd() * 8); let ti = Math.floor(rnd() * 8); if (si === ti) ti = (ti + 1) % 8;
+        edges.push({ id: 'e' + e, source: { cell: nodes[si].id, port: rnd() < 0.3 ? 'f0_in' : 'f0_out' }, target: { cell: nodes[ti].id, port: rnd() < 0.3 ? 'f0_out' : 'f1_in' } });
+      }
+      try {
+        const p = engine.arrange({ nodes, edges }, { timeBudgetMs: 1500 });
+        if (p.routes.some(r => r.sourcePort && /_in$/.test(r.sourcePort)) || p.routes.some(r => r.targetPort && /_out$/.test(r.targetPort))) caseIn = { nodes, edges };
+      } catch (e) {}
+    }
+    assert.ok(caseIn, 'found non-canonical port case');
+
+    const reg = {};
+    class FakeG { static registerConnector(name, fn) { reg[name] = fn; } }
+    const pos = new Map(caseIn.nodes.map(n => [n.id, { x: n.x, y: n.y }]));
+    const fNodes = caseIn.nodes.map(cn => ({
+      id: cn.id, prop: k => (k === 'cellType' ? 'physical-entity-node' : 0), getParent: () => null, getAngle: () => 0, isVisible: () => true,
+      position(x, y) { if (x === undefined) return { ...pos.get(cn.id) }; pos.set(cn.id, { x, y }); },
+      size: () => ({ width: cn.width, height: cn.height }), hasPort: p => p in cn.ports, getPort: p => ({ group: 'g', id: p }),
+      getPortsPosition: () => { const o = {}; for (const k in cn.ports) o[k] = { position: { ...cn.ports[k] } }; return o; }
+    }));
+    const fEdges = caseIn.edges.map(ce => {
+      let src = { ...ce.source }, tgt = { ...ce.target }, verts = [], conn = { name: 'normal' };
+      return {
+        id: ce.id, isVisible: () => true, getParent: () => null, getTerminal: k => ({ ...(k === 'source' ? src : tgt) }), getSource: () => ({ ...src }), getTarget: () => ({ ...tgt }),
+        getSourceCell: () => fNodes.find(n => n.id === src.cell), getTargetCell: () => fNodes.find(n => n.id === tgt.cell), getGraph: () => g,
+        setRouter() {}, setConnector: n => { conn = { name: n }; }, getConnector: () => ({ ...conn }),
+        setSource: s2 => { src = { ...src, ...s2 }; }, setTarget: t2 => { tgt = { ...tgt, ...t2 }; }, setVertices: v => { verts = v.slice(); }, getVertices: () => verts.slice()
+      };
+    });
+    const byId = new Map([...fNodes, ...fEdges].map(x => [x.id, x]));
+    const g = new FakeG();
+    Object.assign(g, { getNodes: () => fNodes, getEdges: () => fEdges, getCellById: id => byId.get(id), isEdit: true, getPlugin: () => ({ isEnabled: () => true }), batchUpdate: (l, fn) => fn(), zoomToFit() {}, on() {}, off() {} });
+    layoutButton.apply(g, engine);
+
+    for (const e of fEdges) {
+      const src = e.getSource(), tgt = e.getTarget();
+      const sn = g.getCellById(src.cell), tn = g.getCellById(tgt.cell);
+      const sp = sn.getPortsPosition('g')[src.port].position, tp = tn.getPortsPosition('g')[tgt.port].position;
+      const sourcePoint = { x: sn.position().x + sp.x, y: sn.position().y + sp.y };
+      const targetPoint = { x: tn.position().x + tp.x, y: tn.position().y + tp.y };
+      const d = reg.normal(sourcePoint, targetPoint, e.getVertices(), {}, { cell: e, graph: g });
+      const nums = d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+      const sx = nums[0], sy = nums[1], tx = nums[nums.length - 2], ty = nums[nums.length - 1];
+      assert.ok(Math.hypot(sx - sourcePoint.x, sy - sourcePoint.y) < 0.5, 'rendered start must match bound source port');
+      assert.ok(Math.hypot(tx - targetPoint.x, ty - targetPoint.y) < 0.5, 'rendered end must match bound target port');
+    }
+  }
+
 })().catch(err => { console.error(err); process.exit(1); });
