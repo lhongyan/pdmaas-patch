@@ -1205,3 +1205,22 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
   opacity: .45;
   cursor: not-allowed;
 }
+
+/* 全局消息提示移到左下角，避免遮挡顶部工具条 */
+.pdmaas-desgin-components-message-container {
+  top: auto !important;
+  bottom: 44px !important;
+  left: 16px !important;
+  right: auto !important;
+  width: auto !important;
+  max-width: min(480px, calc(100vw - 32px)) !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+  gap: 6px !important;
+  pointer-events: none !important;
+}
+
+.pdmaas-desgin-components-message-container .pdmaas-desgin-components-message-context {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}

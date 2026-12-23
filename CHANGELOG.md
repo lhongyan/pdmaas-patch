@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.20.3] - 2026-12-23
+
+### Changed
+
+- 全局消息提示框（`.pdmaas-desgin-components-message-container`）由顶部居中改为左下角展示（位于底部状态栏上方、左对齐自动堆叠、不拦截鼠标穿透点击），避免遮挡顶部工具条
+
 ## [1.20.2] - 2026-12-23
 
 ### Fixed
