@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import stat
 import struct
@@ -34,7 +35,7 @@ NEW_INJECT_BLOCK = '''
   try {
     const fs = require("fs");
     const os = require("os");
-    const themeDir = path.join(os.homedir(), ".config", "pdmaas-patch");
+    const themeDir = path.join(os.homedir(), ".config", "pdmaas-patch", "assets");
     win.webContents.on("dom-ready", () => {
       try {
         const cssPath = path.join(themeDir, "theme.css");
@@ -55,10 +56,15 @@ ANCHOR_REMOTE = 'enableRemoteModule: true,'
 BACKGROUND_ORIGINAL = "backgroundColor: 'transparent',"
 BACKGROUND_PATCHED = "backgroundColor: '#282828', // [pdmaas-patch-bg]"
 GPU_PATCH_LINE = 'app.commandLine.appendSwitch("disable-gpu-rasterization"); // [pdmaas-patch-gpu]\n'
-PRELOAD_PATCH_LINE = '      preload: require("path").join(require("os").homedir(), ".config", "pdmaas-patch", "preload.js"), // [pdmaas-patch-preload]\n'
+PRELOAD_PATCH_LINE = '      preload: require("path").join(require("os").homedir(), ".config", "pdmaas-patch", "assets", "preload.js"), // [pdmaas-patch-preload]\n'
 
 NEW_MARKER = 'pdmaas-patch-inject'
 LEGACY_MARKERS = ('gruvbox-theme-patch', 'gpu-raster-patch', 'dark-boot-patch')
+INJECT_BLOCK_RE = re.compile(
+    r'\n  // \[(?:gruvbox-theme-patch|pdmaas-patch-inject)\][^\n]*\n'
+    r'.*?  // \[/(?:gruvbox-theme-patch|pdmaas-patch-inject)\]\n',
+    re.S,
+)
 
 
 def detect_state(text):
@@ -74,8 +80,7 @@ def detect_state(text):
 
 
 def strip_patches(text):
-    for block in (LEGACY_INJECT_BLOCK, NEW_INJECT_BLOCK):
-        text = text.replace(block, '')
+    text = INJECT_BLOCK_RE.sub('', text)
     out = []
     for line in text.splitlines(keepends=True):
         if 'backgroundColor' in line and ('dark-boot-patch' in line or 'pdmaas-patch-bg' in line):
@@ -206,25 +211,41 @@ def write_archive(src, dst, new_main_bytes):
     if main_entry.get('unpacked') or 'offset' not in main_entry:
         raise RuntimeError('main.js 不在 asar 数据区，无法安全修改: ' + main_path)
     packed = collect_packed_entries(header)
-    expected = 0
+    groups = {}
     for old_off, rel, ent in packed:
+        groups.setdefault(old_off, []).append((rel, ent))
+
+    expected = 0
+    for old_off in sorted(groups):
+        group = groups[old_off]
+        sizes = {int(ent['size']) for _, ent in group}
+        if len(sizes) != 1:
+            raise RuntimeError('asar 共享数据段大小不一致: ' + group[0][0])
         if old_off != expected:
-            raise RuntimeError('asar 数据区不是连续布局，拒绝修改: ' + rel)
-        expected += int(ent['size'])
+            raise RuntimeError('asar 数据区不是连续布局，拒绝修改: ' + group[0][0])
+        expected += int(group[0][1]['size'])
 
     records = []
     new_offset = 0
-    for old_off, rel, ent in packed:
-        old_size = int(ent['size'])
-        if rel == main_path:
-            ent['size'] = len(new_main_bytes)
-            update_integrity(ent, new_main_bytes)
+    for old_off in sorted(groups):
+        group = groups[old_off]
+        old_size = int(group[0][1]['size'])
+        has_main = any(rel == main_path for rel, _ in group)
+        if has_main:
+            if len(group) != 1:
+                raise RuntimeError('main.js 与其他文件共享数据段，无法安全修改')
             payload = new_main_bytes
+            new_size = len(new_main_bytes)
         else:
             payload = None
-        ent['offset'] = str(new_offset)
+            new_size = old_size
+        for _, ent in group:
+            ent['offset'] = str(new_offset)
+            if has_main:
+                ent['size'] = new_size
+                update_integrity(ent, new_main_bytes)
         records.append((old_off, old_size, payload))
-        new_offset += int(ent['size'])
+        new_offset += new_size
 
     header_json = json.dumps(header, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
     raw_len = 4 + len(header_json)
@@ -313,6 +334,15 @@ def cmd_restore(args):
     print('MAIN_SHA256=' + shlex.quote(hashlib.sha256(original).hexdigest()))
 
 
+def cmd_check_patch(args):
+    header, data_start = read_header(args.asar)
+    main_path, _ = package_main_path(args.asar, header, data_start)
+    current = read_entry(args.asar, header, data_start, main_path).decode('utf-8')
+    expected = apply_patches(strip_patches(current))
+    same = expected.encode('utf-8') == current.encode('utf-8')
+    print('PATCH_CURRENT=' + ('1' if same else '0'))
+
+
 def main():
     parser = argparse.ArgumentParser(description='pdmaas-patch asar helper')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -336,6 +366,10 @@ def main():
     p_restore.add_argument('--asar', required=True)
     p_restore.add_argument('--main', required=True)
     p_restore.set_defaults(func=cmd_restore)
+
+    p_check = sub.add_parser('check-patch')
+    p_check.add_argument('--asar', required=True)
+    p_check.set_defaults(func=cmd_check_patch)
 
     args = parser.parse_args()
     try:

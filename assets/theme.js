@@ -581,7 +581,7 @@
 
   try {
     if (typeof require === 'function') {
-      var themeDir = require('path').join(require('os').homedir(), '.config', 'pdmaas-patch');
+      var themeDir = require('path').join(require('os').homedir(), '.config', 'pdmaas-patch', 'assets');
       var layoutEngine = require(require('path').join(themeDir, 'layout-engine.js'));
       require(require('path').join(themeDir, 'layout-button.js')).install(layoutEngine);
     }
@@ -590,7 +590,7 @@
   }
   try {
     if (typeof require === 'function') {
-      var queryDir = require('path').join(require('os').homedir(), '.config', 'pdmaas-patch');
+      var queryDir = require('path').join(require('os').homedir(), '.config', 'pdmaas-patch', 'assets');
       require(require('path').join(queryDir, 'sql-button.js')).install();
     }
   } catch (error) {

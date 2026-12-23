@@ -131,7 +131,13 @@ cmd_status() {
   echo "PDMaas 版本: $APP_VERSION"
   echo "app.asar: $ASAR"
   case "$ASAR_STATE" in
-    patched) echo "补丁状态: 已安装（pdmaas-patch）" ;;
+    patched)
+      echo "补丁状态: 已安装（pdmaas-patch）"
+      eval "$("$PYTHON" "$LIB" check-patch --asar "$ASAR")"
+      if [ "$PATCH_CURRENT" != "1" ]; then
+        echo "提示: 补丁内容有更新，运行 pdmaas-patch apply 可更新"
+      fi
+      ;;
     legacy)  echo "补丁状态: 检测到旧版主题补丁（pdmaas-theme）" ;;
     mixed)   echo "补丁状态: 检测到新旧补丁混合，需要重新 apply" ;;
     clean)   echo "补丁状态: 未安装" ;;
@@ -184,8 +190,12 @@ PY
   fi
 
   if [ "$ASAR_STATE" = "patched" ]; then
-    echo "已安装 pdmaas-patch（PDMaas $APP_VERSION），无需重复应用。"
-    return 0
+    eval "$("$PYTHON" "$LIB" check-patch --asar "$ASAR")"
+    if [ "$PATCH_CURRENT" = "1" ]; then
+      echo "已安装 pdmaas-patch（PDMaas $APP_VERSION），无需重复应用。"
+      return 0
+    fi
+    echo ">> 补丁内容有更新，将重新应用"
   fi
   if [ "$ASAR_STATE" = "legacy" ] || [ "$ASAR_STATE" = "mixed" ]; then
     echo ">> 检测到旧版主题补丁，将迁移到 pdmaas-patch"
