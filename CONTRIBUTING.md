@@ -18,7 +18,9 @@ python3 -m py_compile lib/asar_patch.py tests/test_asar_patch.py
 python3 -m unittest discover -s tests -v
 python3 tests/theme-canvas.test.py
 python3 tests/layout-worker.test.py
+python3 tests/layout-elk-worker.test.py
 node tests/layout-async.test.js
+node tests/layout-elk.test.js
 node tests/sql-generator.test.js
 node tests/sql-button.test.js
 node tests/canvas-selection.test.js

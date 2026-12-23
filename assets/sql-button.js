@@ -70,6 +70,7 @@
 
   const TOOLBAR_BUTTONS = [
     ['beautify', '一键美化', '.pdmaas-beautify-control'],
+    ['beautifyElk', '大图美化(ELK)', '.pdmaas-elk-control'],
     ['sql', '生成SQL', '.pdmaas-sql-control'],
     ['copy', '复制表名', '.pdmaas-extra-btn[data-kind="copy"]'],
     ['query', '查询语句', '.pdmaas-extra-btn[data-kind="query"]'],
@@ -1060,8 +1061,8 @@
           status.className = 'pdmaas-sql-status';
           status.hidden = true;
           control.append(button, status);
-          const beauty = bar.querySelector('.pdmaas-beautify-control');
-          if (beauty) beauty.after(control);
+          const beautyAnchor = bar.querySelector('.pdmaas-elk-control') || bar.querySelector('.pdmaas-beautify-control');
+          if (beautyAnchor) beautyAnchor.after(control);
           else bar.appendChild(control);
           const hideStatus = () => { status.hidden = true; };
           button.addEventListener('mousedown', e => e.stopPropagation());

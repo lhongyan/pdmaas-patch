@@ -434,7 +434,7 @@ cmd_doctor() {
   echo
   echo "== 补丁资源 =="
   local file missing=0
-  for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js sql-generator.js; do
+  for file in theme.css theme.js preload.js layout-engine.js layout-button.js layout-elk.js elk.bundled.js LICENSE-elkjs.txt sql-button.js sql-generator.js; do
     if [ -f "$ASSETS/$file" ]; then
       echo "  ok: $file"
     else

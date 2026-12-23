@@ -822,7 +822,16 @@
     if (typeof require === 'function') {
       var themeDir = require('path').join(require('os').homedir(), '.config', 'pdmaas-patch', 'assets');
       var layoutEngine = require(require('path').join(themeDir, 'layout-engine.js'));
-      require(require('path').join(themeDir, 'layout-button.js')).install(layoutEngine);
+      var layoutButton = require(require('path').join(themeDir, 'layout-button.js'));
+      var installOpts = {};
+      try {
+        var layoutElk = require(require('path').join(themeDir, 'layout-elk.js'));
+        layoutElk.ELK = require(require('path').join(themeDir, 'elk.bundled.js'));
+        installOpts.elkEngine = layoutElk;
+      } catch (elkErr) {
+        console.warn('PDMaas ELK 美化加载失败，仅启用原美化按钮', elkErr);
+      }
+      layoutButton.install(layoutEngine, installOpts);
     }
   } catch (error) {
     console.warn('PDMaas 一键美化加载失败', error);
