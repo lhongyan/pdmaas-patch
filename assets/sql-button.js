@@ -111,6 +111,35 @@
     return sqlIdent(field && field.defKey, options);
   }
 
+  function loadSqlOptions() {
+    const defaults = { schema: false, placeholder: '?', quote: '' };
+    try {
+      if (typeof localStorage === 'undefined') return defaults;
+      const raw = localStorage.getItem('pdmaas-sql-options');
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return defaults;
+      return {
+        schema: !!parsed.schema,
+        placeholder: ['?', ':name', '#{name}'].includes(parsed.placeholder) ? parsed.placeholder : '?',
+        quote: ['', 'backtick', 'double'].includes(parsed.quote) ? parsed.quote : ''
+      };
+    } catch (error) {
+      return defaults;
+    }
+  }
+
+  function saveSqlOptions(options) {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem('pdmaas-sql-options', JSON.stringify({
+        schema: !!options.schema,
+        placeholder: options.placeholder || '?',
+        quote: options.quote || ''
+      }));
+    } catch (error) {}
+  }
+
   function sqlPlaceholder(field, options) {
     const style = (options && options.placeholder) || '?';
     const name = field && field.defKey || '';
@@ -227,7 +256,7 @@
       relations.push({
         sourceTableId: st.id,
         targetTableId: tt.id,
-        expr: aliases.get(st.id) + '.' + sk + ' = ' + aliases.get(tt.id) + '.' + tk
+        expr: aliases.get(st.id) + '.' + sqlIdent(sk, input) + ' = ' + aliases.get(tt.id) + '.' + sqlIdent(tk, input)
       });
     }
     const adjacency = new Map();
@@ -266,9 +295,9 @@
         columns.push('  ' + alias + '.*');
         continue;
       }
-      for (const f of fields) columns.push('  ' + alias + '.' + f);
+      for (const f of fields) columns.push('  ' + alias + '.' + sqlIdent(f, input));
     }
-    const tableRef = t => t.defKey + ' AS ' + aliases.get(t.id);
+    const tableRef = t => sqlTableRef(t, input) + ' AS ' + aliases.get(t.id);
     let sql = 'SELECT\n' + columns.join(',\n') + '\nFROM ' + tableRef(driving);
     for (const j of joins) {
       const t = tableById.get(j.tableId);
@@ -507,10 +536,41 @@
     relatedCheck.className = 'pdmaas-sql-related-check';
     relatedCheck.checked = true;
     relatedLabel.append(relatedCheck, document.createTextNode('包含直接关联表'));
+    const sqlState = loadSqlOptions();
+    const schemaLabel = document.createElement('label');
+    schemaLabel.className = 'pdmaas-sql-related';
+    const schemaCheck = document.createElement('input');
+    schemaCheck.type = 'checkbox';
+    schemaCheck.className = 'pdmaas-sql-related-check';
+    schemaCheck.checked = sqlState.schema;
+    schemaLabel.append(schemaCheck, document.createTextNode('带 schema 前缀'));
+    const quoteLabel = document.createElement('label');
+    quoteLabel.className = 'pdmaas-sql-related';
+    quoteLabel.append(document.createTextNode('标识符引用'));
+    const quoteSelect = document.createElement('select');
+    quoteSelect.className = 'pdmaas-sql-option-select';
+    for (const item of [['', '无'], ['backtick', '`name`（MySQL）'], ['double', '"name"（PostgreSQL/Oracle）']]) {
+      const opt = document.createElement('option');
+      opt.value = item[0];
+      opt.textContent = item[1];
+      quoteSelect.appendChild(opt);
+    }
+    quoteSelect.value = sqlState.quote;
+    quoteLabel.appendChild(quoteSelect);
+    schemaCheck.addEventListener('change', () => {
+      sqlState.schema = schemaCheck.checked;
+      saveSqlOptions(sqlState);
+      render();
+    });
+    quoteSelect.addEventListener('change', () => {
+      sqlState.quote = quoteSelect.value;
+      saveSqlOptions(sqlState);
+      render();
+    });
     const count = document.createElement('span');
     count.className = 'pdmaas-sql-count';
     count.textContent = `已选 ${selection.selectedTables.length} 张表`;
-    controls.append(driverLabel, driverSelect, relatedLabel, count);
+    controls.append(driverLabel, driverSelect, relatedLabel, schemaLabel, quoteLabel, count);
 
     const warning = document.createElement('div');
     warning.className = 'pdmaas-sql-warning';
@@ -546,7 +606,9 @@
       const result = generateSelectSql({
         tables: scope.tables,
         relations: scope.relations,
-        drivingTableId: driverSelect.value
+        drivingTableId: driverSelect.value,
+        schema: sqlState.schema,
+        quote: sqlState.quote
       });
       sqlBox.value = result.sql;
       if (result.warnings.length) {
@@ -582,7 +644,7 @@
   }
 
   function openPreviewModal(config) {
-    const state = { schema: false, placeholder: '?', quote: '' };
+    const state = loadSqlOptions();
     closeModal();
     const overlay = document.createElement('div');
     overlay.id = 'pdmaas-sql-modal';
@@ -622,9 +684,10 @@
       const schemaCheck = document.createElement('input');
       schemaCheck.type = 'checkbox';
       schemaCheck.className = 'pdmaas-sql-related-check';
-      schemaCheck.checked = false;
+      schemaCheck.checked = state.schema;
       schemaCheck.addEventListener('change', () => {
         state.schema = schemaCheck.checked;
+        saveSqlOptions(state);
         render();
       });
       schemaLabel.append(schemaCheck, document.createTextNode('带 schema 前缀'));
@@ -643,8 +706,10 @@
         opt.textContent = item[1];
         placeholderSelect.appendChild(opt);
       }
+      placeholderSelect.value = state.placeholder;
       placeholderSelect.addEventListener('change', () => {
         state.placeholder = placeholderSelect.value;
+        saveSqlOptions(state);
         render();
       });
       placeholderLabel.appendChild(placeholderSelect);
@@ -663,8 +728,10 @@
         opt.textContent = item[1];
         quoteSelect.appendChild(opt);
       }
+      quoteSelect.value = state.quote;
       quoteSelect.addEventListener('change', () => {
         state.quote = quoteSelect.value;
+        saveSqlOptions(state);
         render();
       });
       quoteLabel.appendChild(quoteSelect);

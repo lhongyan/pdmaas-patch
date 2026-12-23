@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.0] - 2026-12-23
+
+### Added
+
+- 生成关联查询 SELECT 弹窗也支持 schema 前缀和标识符引用风格
+- SQL 预览选项（schema、占位符、引用风格）保存到 localStorage，下次打开自动沿用
+- 增加 SELECT schema/引用风格的测试
+
 ## [1.7.0] - 2026-12-23
 
 ### Added

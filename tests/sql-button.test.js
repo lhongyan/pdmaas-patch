@@ -178,4 +178,14 @@ const select = mod.generateSelectSql({
 assert.ok(select.sql.startsWith('SELECT\n  t1.id,'));
 assert.ok(select.sql.endsWith('FROM t_ds_project AS t1;'));
 
+const selectFormatted = mod.generateSelectSql({
+  tables: [withSchema],
+  relations: [],
+  drivingTableId: withSchema.id,
+  schema: true,
+  quote: 'backtick'
+});
+assert.ok(selectFormatted.sql.startsWith('SELECT\n  t1.`id`,'));
+assert.ok(selectFormatted.sql.endsWith('FROM `hdsp_dispatch`.`t_ds_project` AS t1;'));
+
 console.log('sql-button tests passed');
