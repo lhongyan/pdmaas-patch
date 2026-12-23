@@ -547,13 +547,69 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
   transition: width .12s linear;
 }
 
-/* 标签页文字溢出的渐隐遮罩（白色 -> 标签底色），兜底 theme.js 拦不到的情况 */
+/* 标签页栏与标签项样式（覆盖全局 [class*="header"] 对标签项背景的误伤，去掉右侧渐变遮罩） */
+.pdmaas-desgin-components-tab-header,
+.pdmaas-desgin-components-tab-header-list {
+  background-color: var(--g-bg0h) !important;
+}
+.pdmaas-desgin-components-tab-header {
+  border-bottom: 1px solid var(--g-border) !important;
+}
+.pdmaas-desgin-components-tab-header-item,
+.pdmaas-desgin-components-tab-header-item-active {
+  background-color: transparent !important;
+  color: var(--g-fg4) !important;
+  border-radius: 4px 4px 0 0 !important;
+}
+.pdmaas-desgin-components-tab-header-item + .pdmaas-desgin-components-tab-header-item {
+  border-left-color: transparent !important;
+}
+.pdmaas-desgin-components-tab-header-item:hover {
+  background-color: var(--g-bg1) !important;
+  color: var(--g-fg) !important;
+}
+.pdmaas-desgin-components-tab-header-item-active,
+.pdmaas-desgin-components-tab-header-item-active:hover {
+  background-color: var(--g-bg) !important;
+  color: var(--g-green) !important;
+  box-shadow: inset 0 2px 0 0 var(--g-green) !important;
+}
+.pdmaas-desgin-components-tab-header-item > span {
+  display: block !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
 .pdmaas-desgin-components-tab-header-item > span::after {
-  background: linear-gradient(90deg, rgba(60, 56, 54, 0.3) 0px, rgb(60, 56, 54)) !important;
+  content: none !important;
+  display: none !important;
+  background: none !important;
 }
-.pdmaas-desgin-components-tab-header-item-active > span::after {
-  background: linear-gradient(90deg, rgba(40, 40, 40, 0.3) 0px, rgb(40, 40, 40)) !important;
+.pdmaas-desgin-components-tab-header-item-close {
+  position: absolute !important;
+  right: 5px !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  z-index: 3 !important;
+  width: 16px !important;
+  height: 16px !important;
+  line-height: 16px !important;
+  font-size: 13px !important;
+  background-color: transparent !important;
+  color: var(--g-fg4) !important;
+  text-align: center !important;
 }
+.pdmaas-desgin-components-tab-header-item-close:hover {
+  color: var(--g-fg) !important;
+}
+.pdmaas-desgin-components-tab-header-more {
+  background: transparent !important;
+  border-color: var(--g-border) !important;
+  color: var(--g-fg) !important;
+}
+
 /* 内置「夜间」按钮由 theme.js 隐藏（反相滤镜与本主题冲突） */
 
 /* ========== 隐藏无用组件 ========== */
