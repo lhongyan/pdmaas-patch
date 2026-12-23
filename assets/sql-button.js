@@ -93,9 +93,22 @@
     return '按' + label + '（' + key.fields.map(f => f.defKey).join(', ') + '）生成';
   }
 
+  function sqlIdent(name, options) {
+    const value = String(name || '');
+    const quote = options && options.quote;
+    if (!quote) return value;
+    const ch = quote === 'backtick' ? '`' : '"';
+    return ch + value.split(ch).join(ch + ch) + ch;
+  }
+
   function sqlTableRef(table, options) {
     const schema = options && options.schema ? String(table.schemaName || '').trim() : '';
-    return schema ? schema + '.' + table.defKey : table.defKey;
+    if (schema) return sqlIdent(schema, options) + '.' + sqlIdent(table.defKey, options);
+    return sqlIdent(table.defKey, options);
+  }
+
+  function sqlColumn(field, options) {
+    return sqlIdent(field && field.defKey, options);
   }
 
   function sqlPlaceholder(field, options) {
@@ -113,7 +126,7 @@
   function generateDeleteSql(table, options) {
     const key = resolveRowKey(table);
     if (!key) return { sql: '', warnings: ['表 ' + table.defKey + ' 无主键或唯一索引，无法生成删除语句'], note: '' };
-    const where = key.fields.map(f => f.defKey + ' = ' + sqlPlaceholder(f, options)).join(' AND ');
+    const where = key.fields.map(f => sqlColumn(f, options) + ' = ' + sqlPlaceholder(f, options)).join(' AND ');
     return { sql: 'DELETE FROM ' + sqlTableRef(table, options) + '\nWHERE ' + where + ';', warnings: [], note: keyNote(key) };
   }
 
@@ -125,8 +138,8 @@
     if (!fields.length) {
       return { sql: '', warnings: ['表 ' + table.defKey + ' 除主键或唯一索引外没有可更新字段，无法生成更新语句'], note: keyNote(key) };
     }
-    const setLines = fields.map((f, i) => '  ' + f.defKey + ' = ' + sqlPlaceholder(f, options) + (i < fields.length - 1 ? ',' : '')).join('\n');
-    const where = key.fields.map(f => f.defKey + ' = ' + sqlPlaceholder(f, options)).join(' AND ');
+    const setLines = fields.map((f, i) => '  ' + sqlColumn(f, options) + ' = ' + sqlPlaceholder(f, options) + (i < fields.length - 1 ? ',' : '')).join('\n');
+    const where = key.fields.map(f => sqlColumn(f, options) + ' = ' + sqlPlaceholder(f, options)).join(' AND ');
     return {
       sql: 'UPDATE ' + sqlTableRef(table, options) + '\nSET\n' + setLines + '\nWHERE ' + where + ';',
       warnings: [],
@@ -141,7 +154,7 @@
     const values = [];
     const defaults = [];
     for (const f of fields) {
-      columns.push(f.defKey);
+      columns.push(sqlColumn(f, options));
       const literal = formatDefaultValue(f);
       if (literal !== null) {
         values.push(literal);
@@ -569,7 +582,7 @@
   }
 
   function openPreviewModal(config) {
-    const state = { schema: false, placeholder: '?' };
+    const state = { schema: false, placeholder: '?', quote: '' };
     closeModal();
     const overlay = document.createElement('div');
     overlay.id = 'pdmaas-sql-modal';
@@ -636,6 +649,26 @@
       });
       placeholderLabel.appendChild(placeholderSelect);
       controls.appendChild(placeholderLabel);
+      hasControls = true;
+    }
+    if (config.showQuote) {
+      const quoteLabel = document.createElement('label');
+      quoteLabel.className = 'pdmaas-sql-related';
+      quoteLabel.append(document.createTextNode('标识符引用'));
+      const quoteSelect = document.createElement('select');
+      quoteSelect.className = 'pdmaas-sql-option-select';
+      for (const item of [['', '无'], ['backtick', '`name`（MySQL）'], ['double', '"name"（PostgreSQL/Oracle）']]) {
+        const opt = document.createElement('option');
+        opt.value = item[0];
+        opt.textContent = item[1];
+        quoteSelect.appendChild(opt);
+      }
+      quoteSelect.addEventListener('change', () => {
+        state.quote = quoteSelect.value;
+        render();
+      });
+      quoteLabel.appendChild(quoteSelect);
+      controls.appendChild(quoteLabel);
       hasControls = true;
     }
     const note = document.createElement('div');
@@ -805,6 +838,7 @@
                 title: def.modalTitle + ' · ' + suffix,
                 showSchema: true,
                 showPlaceholder: def.kind !== 'query',
+                showQuote: true,
                 render: options => generateStatements(def.kind, tables, options)
               });
             });

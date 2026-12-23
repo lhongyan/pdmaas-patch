@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.0] - 2026-12-23
+
+### Added
+
+- SQL 预览弹窗增加标识符引用风格：无、`` `name` ``（MySQL）、`"name"`（PostgreSQL/Oracle）
+- `pdmaas-patch launch -- <args>` 支持向 PDMaas 透传启动参数
+- 增加损坏 asar 归档的错误处理测试
+
 ## [1.6.0] - 2026-12-23
 
 ### Added

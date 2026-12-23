@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.6.0
+  | bash -s -- --ref v1.7.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -67,6 +67,10 @@ pdmaas-patch launch
 
 如果检测到补丁未安装、内容过期或 PDMaas 升级导致失效，会先尝试自动应用补丁，再启动 PDMaas；自动应用失败时会给出警告并继续启动。
 
+```bash
+pdmaas-patch launch -- --inspect   # 透传启动参数给 PDMaas
+```
+
 ## 功能
 
 - Gruvbox 深色主题及首屏深色启动
@@ -76,6 +80,7 @@ pdmaas-patch launch
 - 删除/更新优先按主键，无主键时回退到唯一索引
 - 插入语句自动填入字段默认值，跳过自增字段
 - 预览弹窗支持切换是否带 schema 前缀，以及 `?` / `:name` / `#{name}` 占位符风格
+- 支持标识符引用风格切换：无引用、反引号（MySQL）、双引号（PostgreSQL/Oracle）
 
 ## 命令
 

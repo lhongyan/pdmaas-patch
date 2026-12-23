@@ -122,6 +122,13 @@ class AsarPatchTest(unittest.TestCase):
         self.assertEqual(info["state"], "clean")
         self.assertEqual(info["mainPath"], "build/main.js")
 
+    def test_corrupt_archive_fails_cleanly(self):
+        broken = self.tmp / "broken.asar"
+        broken.write_bytes(b"not-an-asar-archive")
+        result = run(["inspect", "--asar", str(broken)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("错误", result.stderr)
+
     def test_check_reports_compatibility(self):
         result = run(["check", "--asar", str(self.asar)])
         self.assertEqual(result.returncode, 0, result.stderr)

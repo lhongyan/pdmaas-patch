@@ -148,6 +148,27 @@ assert.strictEqual(
   "INSERT INTO t_ds_project\n  (code, name, flag, note, created_at)\nVALUES\n  (:code, 'x', 1, 'a''b', CURRENT_TIMESTAMP);"
 );
 
+// identifier quoting
+assert.strictEqual(
+  mod.generateStatements('query', [withSchema], { schema: true, quote: 'backtick' }).sql,
+  'SELECT * FROM `hdsp_dispatch`.`t_ds_project`;'
+);
+assert.strictEqual(
+  mod.generateStatements('delete', [withSchema], { schema: true, quote: 'double', placeholder: ':name' }).sql,
+  'DELETE FROM "hdsp_dispatch"."t_ds_project"\nWHERE "id" = :id;'
+);
+assert.strictEqual(
+  mod.generateStatements('insert', [project], { quote: 'backtick' }).sql,
+  "INSERT INTO `t_ds_project`\n  (`code`, `name`, `flag`, `note`, `created_at`)\nVALUES\n  (?, 'x', 1, 'a''b', CURRENT_TIMESTAMP);"
+);
+const weirdField = {
+  id: 'w1', defKey: 't_weird', fields: [{ id: 'w_f1', defKey: 'weird"col', primaryKey: 1 }], indexes: []
+};
+assert.strictEqual(
+  mod.generateStatements('delete', [weirdField], { quote: 'double' }).sql,
+  'DELETE FROM "t_weird"\nWHERE "weird""col" = ?;'
+);
+
 // select generator still works
 const select = mod.generateSelectSql({
   tables: [project],

@@ -16,6 +16,7 @@ DRY_RUN=0
 UPDATE_CHECK=0
 COMMAND=""
 TMP_ASAR=""
+LAUNCH_ARGS=()
 
 usage() {
   cat <<'EOF'
@@ -34,6 +35,7 @@ usage() {
   check           只读预检：版本、锚点、补丁状态和资源
   doctor          环境与补丁完整诊断
   launch          启动前自动检查并应用补丁，然后启动 PDMaas
+                  可用 -- 透传 PDMaas 启动参数，例如 launch -- --inspect
   restore         恢复 app.asar 中的原始 main.js
   status          查看补丁和备份状态
   update          检查 GitHub 最新版本并更新补丁
@@ -102,6 +104,11 @@ while [ $# -gt 0 ]; do
       usage
       exit 0
       ;;
+    --)
+      shift
+      LAUNCH_ARGS=("$@")
+      break
+      ;;
     *)
       if [ -z "$COMMAND" ]; then
         COMMAND="$1"
@@ -116,6 +123,10 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$COMMAND" ] || { usage >&2; exit 1; }
+if [ "${#LAUNCH_ARGS[@]}" -gt 0 ] && [ "$COMMAND" != "launch" ]; then
+  echo "错误: 只有 launch 命令支持用 -- 透传参数" >&2
+  exit 1
+fi
 
 if [ -z "$APP_DIR" ]; then
   APP_DIR="$(detect_app_dir)"
@@ -838,7 +849,11 @@ cmd_launch() {
   else
     echo ">> 警告: 补丁环境不完整，跳过启动前自检" >&2
   fi
-  exec "$bin"
+  if [ "${#LAUNCH_ARGS[@]}" -gt 0 ]; then
+    exec "$bin" "${LAUNCH_ARGS[@]}"
+  else
+    exec "$bin"
+  fi
 }
 
 cmd_uninstall() {
