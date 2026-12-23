@@ -34,7 +34,7 @@
   }
 
   function loadSqlOptions() {
-    const defaults = { schema: false, placeholder: '?', quote: '', joinType: 'LEFT', skipUnrelated: false };
+    const defaults = { schema: false, placeholder: '?', quote: '', joinType: 'LEFT', skipUnrelated: false, selectMode: 'all' };
     try {
       if (typeof localStorage === 'undefined') return defaults;
       const raw = localStorage.getItem('pdmaas-sql-options');
@@ -46,7 +46,8 @@
         placeholder: ['?', ':name', '#{name}'].includes(parsed.placeholder) ? parsed.placeholder : '?',
         quote: ['', 'backtick', 'double', 'bracket'].includes(parsed.quote) ? parsed.quote : '',
         joinType: parsed.joinType === 'INNER' ? 'INNER' : 'LEFT',
-        skipUnrelated: !!parsed.skipUnrelated
+        skipUnrelated: !!parsed.skipUnrelated,
+        selectMode: parsed.selectMode === 'related' ? 'related' : 'all'
       };
     } catch (error) {
       return defaults;
@@ -61,7 +62,8 @@
         placeholder: options.placeholder || '?',
         quote: options.quote || '',
         joinType: options.joinType === 'INNER' ? 'INNER' : 'LEFT',
-        skipUnrelated: !!options.skipUnrelated
+        skipUnrelated: !!options.skipUnrelated,
+        selectMode: options.selectMode === 'related' ? 'related' : 'all'
       }));
     } catch (error) {}
   }
@@ -421,10 +423,34 @@
       render();
     });
     limitLabel.appendChild(limitSelect);
+    const modeLabel = document.createElement('label');
+    modeLabel.className = 'pdmaas-sql-related';
+    modeLabel.append(document.createTextNode('字段范围'));
+    const selectModeSelect = document.createElement('select');
+    selectModeSelect.className = 'pdmaas-sql-option-select pdmaas-sql-select-mode-select';
+    for (const pair of [['all', '全部字段'], ['related', '仅主键与关联字段']]) {
+      const opt = document.createElement('option');
+      opt.value = pair[0];
+      opt.textContent = pair[1];
+      selectModeSelect.appendChild(opt);
+    }
+    selectModeSelect.value = sqlState.selectMode || 'all';
+    selectModeSelect.addEventListener('change', () => {
+      sqlState.selectMode = selectModeSelect.value;
+      saveSqlOptions(sqlState);
+      render();
+    });
+    modeLabel.appendChild(selectModeSelect);
+    const extraWhereInput = document.createElement('input');
+    extraWhereInput.type = 'text';
+    extraWhereInput.className = 'pdmaas-sql-where-input';
+    extraWhereInput.placeholder = '附加 WHERE 条件（可选），例如：t1.flag = 1';
+    extraWhereInput.spellcheck = false;
+    extraWhereInput.addEventListener('input', render);
     const count = document.createElement('span');
     count.className = 'pdmaas-sql-count';
     count.textContent = `已选 ${selection.selectedTables.length} 张表`;
-    controls.append(driverLabel, driverSelect, relatedLabel, schemaLabel, quoteLabel, joinLabel, skipLabel, limitLabel, count);
+    controls.append(driverLabel, driverSelect, relatedLabel, schemaLabel, quoteLabel, joinLabel, skipLabel, limitLabel, modeLabel, count);
 
     const warning = document.createElement('div');
     warning.className = 'pdmaas-sql-warning';
@@ -449,7 +475,7 @@
     closeBtn.addEventListener('click', closeModal);
     foot.append(copyBtn, closeBtn);
 
-    body.append(controls, warning, sqlBox);
+    body.append(controls, extraWhereInput, warning, sqlBox);
     dialog.append(header, body, foot);
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
@@ -465,7 +491,9 @@
         quote: sqlState.quote,
         joinType: sqlState.joinType,
         skipUnrelated: sqlState.skipUnrelated,
-        limit: sqlState.limit
+        limit: sqlState.limit,
+        selectMode: sqlState.selectMode,
+        extraWhere: extraWhereInput.value
       });
       sqlBox.value = result.sql;
       if (result.warnings.length) {
@@ -963,7 +991,7 @@
     resetBtn.textContent = '恢复默认';
     resetBtn.addEventListener('click', () => {
       saveButtonVisibility(defaultButtonVisibility());
-      saveSqlOptions({ schema: false, placeholder: '?', quote: '', joinType: 'LEFT', skipUnrelated: false });
+      saveSqlOptions({ schema: false, placeholder: '?', quote: '', joinType: 'LEFT', skipUnrelated: false, selectMode: 'all' });
       applyToolbarVisibility();
       openSettingsModal();
     });

@@ -205,4 +205,34 @@ assert.ok(dmInsert.includes('(id, name)'));
 const dmDdl = gen.generateStatements('ddl', [dupMeta]).sql;
 assert.strictEqual((dmDdl.match(/\bname\b/g) || []).length, 1);
 
+// related-only field mode and extra WHERE
+const selA = {
+  id: 'sa', defKey: 'a_rel', fields: [
+    { id: 'fa_id', defKey: 'id', primaryKey: 1 },
+    { id: 'fa_fk', defKey: 'b_id' },
+    { id: 'fa_x', defKey: 'unused_a' }
+  ]
+};
+const selB = {
+  id: 'sb', defKey: 'b_rel', fields: [
+    { id: 'fb_id', defKey: 'id', primaryKey: 1 },
+    { id: 'fb_n', defKey: 'name_b' }
+  ]
+};
+const selRel = [{ source: { tableId: 'sa', fieldId: 'fa_fk' }, target: { tableId: 'sb', fieldId: 'fb_id' } }];
+const relatedSelect = gen.generateSelectSql({
+  tables: [selA, selB], relations: selRel, drivingTableId: 'sa', selectMode: 'related',
+  extraWhere: 't1.b_id > 10;', limit: 5
+});
+assert.ok(!relatedSelect.sql.includes('unused_a'));
+assert.ok(!relatedSelect.sql.includes('name_b'));
+assert.ok(relatedSelect.sql.includes('t1.b_id'));
+assert.ok(relatedSelect.sql.includes('WHERE (t1.b_id > 10)\nLIMIT 5;'));
+assert.ok(relatedSelect.sql.includes('ON t1.b_id = t2.id'));
+const allFieldsSelect = gen.generateSelectSql({
+  tables: [selA, selB], relations: selRel, drivingTableId: 'sa'
+});
+assert.ok(allFieldsSelect.sql.includes('unused_a'));
+assert.ok(allFieldsSelect.sql.includes('name_b'));
+
 console.log('sql-generator tests passed');

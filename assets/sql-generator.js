@@ -344,6 +344,7 @@
     }
     const warnings = [];
     const relations = [];
+    const relationFields = new Map();
     for (const r of input.relations || []) {
       if (!r || !r.source || !r.target) continue;
       const st = tableById.get(r.source.tableId);
@@ -356,6 +357,10 @@
         warnings.push('跳过一条无法定位字段的关系：' + st.defKey + ' → ' + tt.defKey);
         continue;
       }
+      if (!relationFields.has(st.id)) relationFields.set(st.id, new Set());
+      if (!relationFields.has(tt.id)) relationFields.set(tt.id, new Set());
+      for (const key of [String(r.source.fieldId), sk]) relationFields.get(st.id).add(key);
+      for (const key of [String(r.target.fieldId), tk]) relationFields.get(tt.id).add(key);
       relations.push({
         sourceTableId: st.id,
         targetTableId: tt.id,
@@ -402,7 +407,14 @@
     for (const t of ordered) {
       if (!includedIds.has(t.id)) continue;
       const alias = aliases.get(t.id);
-      const fields = (t.fields || []).map(fieldKey).filter(Boolean);
+      let fieldObjects = t.fields || [];
+      if (input.selectMode === 'related' && fieldObjects.length) {
+        const relatedSet = relationFields.get(t.id) || new Set();
+        const matched = fieldObjects.filter(f => f && (Number(f.primaryKey) === 1 || relatedSet.has(String(f.id)) || relatedSet.has(String(f.defKey))));
+        if (matched.length) fieldObjects = matched;
+        else warnings.push('表 ' + t.defKey + ' 未匹配到主键或关联字段，已保留原字段列表');
+      }
+      const fields = fieldObjects.map(fieldKey).filter(Boolean);
       if (!fields.length) {
         columnEntries.push({ alias, base: null, text: alias + '.*' });
         continue;
@@ -449,6 +461,8 @@
       if (j.cross) sql += '\nCROSS JOIN ' + tableRef(t);
       else sql += '\n' + joinClause + ' ' + tableRef(t) + '\n  ON ' + j.condition;
     }
+    const extraWhere = String(input.extraWhere || '').trim().replace(/;+\s*$/, '');
+    if (extraWhere) sql += '\nWHERE (' + extraWhere + ')';
     const limit = Number(input.limit);
     if (Number.isInteger(limit) && limit > 0 && limit <= 100000) sql += '\nLIMIT ' + limit;
     sql += ';';
