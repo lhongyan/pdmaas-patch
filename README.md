@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.15.0
+  | bash -s -- --ref v1.16.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -93,6 +93,7 @@ pdmaas-patch install-launcher --desktop --replace-existing
 - 支持标识符引用风格切换：无引用、反引号（MySQL）、双引号（PostgreSQL/Oracle）、方括号（SQL Server）
 - 单表查询支持按定位键加 WHERE；关联查询 SELECT 支持 schema、引用、LEFT/INNER JOIN、跳过无关联表与 LIMIT；常用选项会记住上次选择
 - INSERT 支持一次生成 1/2/5/10/20/50 行批量 VALUES，并支持“仅非空/带默认值”字段范围模式
+- 新增建表语句按钮：生成包含字段、默认值、注释、主键、普通/唯一索引的 MySQL CREATE TABLE
 - 工具条末尾有设置按钮：可单独显示/隐藏功能按钮，配置 SQL 默认选项或恢复默认
 
 ## 命令

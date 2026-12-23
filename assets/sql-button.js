@@ -5,7 +5,7 @@
   'use strict';
   const {
     generateSelectSql, generateStatements, generateQuerySql, generateDeleteSql,
-    generateUpdateSql, generateInsertSql, listRowKeys, resolveRowKey, formatDefaultValue
+    generateUpdateSql, generateInsertSql, generateDdlSql, listRowKeys, resolveRowKey, formatDefaultValue
   } = generator;
   const toolbarClass = 'pdmaas-desgin-container-model-relation-relationtool';
   const selector = '.' + toolbarClass;
@@ -17,6 +17,7 @@
     delete: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
     update: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4.2-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20z"/><path d="M13.5 7.5l3 3"/><path d="M4 20h5"/></svg>',
     insert: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>',
+    ddl: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><path d="M9 9v11"/><path d="M13 13h5"/></svg>',
     settings: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg>'
   };
 
@@ -72,7 +73,8 @@
     ['query', '查询语句', '.pdmaas-extra-btn[data-kind="query"]'],
     ['delete', '删除语句', '.pdmaas-extra-btn[data-kind="delete"]'],
     ['update', '更新语句', '.pdmaas-extra-btn[data-kind="update"]'],
-    ['insert', '插入语句', '.pdmaas-extra-btn[data-kind="insert"]']
+    ['insert', '插入语句', '.pdmaas-extra-btn[data-kind="insert"]'],
+    ['ddl', '建表语句', '.pdmaas-extra-btn[data-kind="ddl"]']
   ];
 
   function defaultButtonVisibility() {
@@ -138,6 +140,9 @@
       autoIncrement: f.autoIncrement || 0,
       notNull: f.notNull || 0,
       defaultValue: f.defaultValue,
+      dataLen: f.dataLen,
+      numScale: f.numScale,
+      intro: f.intro || '',
       baseDataType: f.baseDataType || '',
       dbDataType: f.dbDataType || ''
     }));
@@ -155,6 +160,7 @@
       id,
       defKey: od.defKey || id,
       defName: od.defName || od.defKey || id,
+      intro: od.intro || '',
       schemaName: od.schemaName || '',
       fields,
       indexes
@@ -500,6 +506,7 @@
     state.batchRows = 1;
     state.whereKey = false;
     state.insertMode = 'all';
+    state.comments = true;
     closeModal();
     const overlay = document.createElement('div');
     overlay.id = 'pdmaas-sql-modal';
@@ -593,6 +600,21 @@
       });
       modeLabel.appendChild(modeSelect);
       controls.appendChild(modeLabel);
+      hasControls = true;
+    }
+    if (config.showComments) {
+      const commentsLabel = document.createElement('label');
+      commentsLabel.className = 'pdmaas-sql-related';
+      const commentsCheck = document.createElement('input');
+      commentsCheck.type = 'checkbox';
+      commentsCheck.className = 'pdmaas-sql-related-check';
+      commentsCheck.checked = true;
+      commentsCheck.addEventListener('change', () => {
+        state.comments = commentsCheck.checked;
+        render();
+      });
+      commentsLabel.append(commentsCheck, document.createTextNode('包含注释'));
+      controls.appendChild(commentsLabel);
       hasControls = true;
     }
     if (config.showBatch) {
@@ -1032,7 +1054,8 @@
             { kind: 'query', label: '查询语句', tip: '查询语句：生成 SELECT * FROM 表名', modalTitle: '查询语句' },
             { kind: 'delete', label: '删除语句', tip: '删除语句：按主键或唯一索引生成 DELETE', modalTitle: '删除语句' },
             { kind: 'update', label: '更新语句', tip: '更新语句：按主键或唯一索引生成 UPDATE', modalTitle: '更新语句' },
-            { kind: 'insert', label: '插入语句', tip: '插入语句：生成 INSERT，自动填入默认值', modalTitle: '插入语句' }
+            { kind: 'insert', label: '插入语句', tip: '插入语句：生成 INSERT，自动填入默认值', modalTitle: '插入语句' },
+            { kind: 'ddl', label: '建表语句', tip: '建表语句：按字段、主键、索引生成 MySQL CREATE TABLE', modalTitle: '建表语句' }
           ];
           for (const def of defs) {
             const b = document.createElement('button');
@@ -1078,8 +1101,9 @@
               openPreviewModal({
                 title: def.modalTitle + ' · ' + suffix,
                 showSchema: true,
-                showPlaceholder: def.kind !== 'query',
+                showPlaceholder: def.kind !== 'query' && def.kind !== 'ddl',
                 showQuote: true,
+                showComments: def.kind === 'ddl',
                 showKey: tables.length === 1 && keyOptions.length > (def.kind === 'query' ? 0 : 1),
                 keyOptions,
                 keyOnlyWhenWhere: def.kind === 'query',
@@ -1144,7 +1168,7 @@
   return {
     install, generateSelectSql, collectSelection, buildScope,
     listRowKeys, resolveRowKey, formatDefaultValue, generateQuerySql, generateDeleteSql,
-    generateUpdateSql, generateInsertSql, generateStatements,
+    generateUpdateSql, generateInsertSql, generateDdlSql, generateStatements,
     loadButtonVisibility, saveButtonVisibility, defaultButtonVisibility
   };
 });

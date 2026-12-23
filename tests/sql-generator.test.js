@@ -136,4 +136,37 @@ assert.ok(limited.sql.endsWith('LIMIT 50;'));
 const noLimit = gen.generateSelectSql({ tables: [t1], relations: [], drivingTableId: 't1', limit: 0 });
 assert.ok(!noLimit.sql.includes('LIMIT'));
 
+// CREATE TABLE DDL generation
+const ddlTable = {
+  id: 'ddl1', defKey: 't_order_ddl', defName: '订单表', schemaName: 'shop',
+  fields: [
+    { id: 'df1', defKey: 'id', dbDataType: 'INT', primaryKey: 1, autoIncrement: 1, notNull: 1, defName: '主键' },
+    { id: 'df2', defKey: 'code', dbDataType: 'VARCHAR', dataLen: 50, primaryKey: 0, notNull: 1, defaultValue: 'X', defName: "编码's" },
+    { id: 'df3', defKey: 'amount', dbDataType: 'DECIMAL', dataLen: 10, numScale: 2, primaryKey: 0, notNull: 0 },
+    { id: 'df4', defKey: 'created_at', dbDataType: 'DATETIME', defaultValue: 'CURRENT_TIMESTAMP', defName: 'created_at' }
+  ],
+  indexes: [
+    { id: 'di1', defKey: 'uk_code_ddl', type: 'UNIQUE', fields: [{ fieldId: 'df2' }] },
+    { id: 'di2', defKey: 'idx_code_ddl', type: 'NORMAL', fields: [{ fieldId: 'df2', sortType: 'DESC' }] },
+    { id: 'di3', defKey: 'PRIMARY', type: 'PRIMARY', fields: [{ fieldId: 'df1' }] }
+  ]
+};
+const ddl = gen.generateStatements('ddl', [ddlTable]).sql;
+assert.ok(ddl.startsWith('CREATE TABLE t_order_ddl (\n  id INT NOT NULL AUTO_INCREMENT'));
+assert.ok(ddl.includes('code VARCHAR(50) NOT NULL DEFAULT \'X\' COMMENT \'编码\'\'s\''));
+assert.ok(ddl.includes('amount DECIMAL(10, 2)'));
+assert.ok(ddl.includes('created_at DATETIME DEFAULT CURRENT_TIMESTAMP'));
+assert.ok(ddl.includes('PRIMARY KEY (id)'));
+assert.ok(ddl.includes('UNIQUE KEY uk_code_ddl (code)'));
+assert.ok(ddl.includes('KEY idx_code_ddl (code DESC)'));
+assert.ok(!ddl.includes('UNIQUE KEY PRIMARY'));
+assert.ok(ddl.endsWith(') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT=\'订单表\';'));
+assert.ok(!ddl.includes('created_at` COMMENT'));
+const ddlNoComment = gen.generateStatements('ddl', [ddlTable], { comments: false }).sql;
+assert.ok(!ddlNoComment.includes('COMMENT'));
+const ddlFormatted = gen.generateStatements('ddl', [ddlTable], { schema: true, quote: 'backtick', comments: false }).sql;
+assert.ok(ddlFormatted.startsWith('CREATE TABLE `shop`.`t_order_ddl` ('));
+assert.ok(ddlFormatted.includes('`id` INT NOT NULL AUTO_INCREMENT'));
+assert.strictEqual(typeof button.generateDdlSql, 'function');
+
 console.log('sql-generator tests passed');

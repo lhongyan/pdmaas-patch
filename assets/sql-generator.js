@@ -209,6 +209,81 @@
     };
   }
 
+  function ddlDataType(field) {
+    let type = String(field.dbDataType || field.baseDataType || 'VARCHAR').toUpperCase().trim();
+    if (type.includes('(')) return type;
+    const len = Number(field.dataLen);
+    const scale = Number(field.numScale);
+    if (/^(DECIMAL|NUMERIC)$/.test(type) && Number.isFinite(len) && len > 0) {
+      return Number.isInteger(scale) && scale >= 0 ? type + '(' + len + ', ' + scale + ')' : type + '(' + len + ')';
+    }
+    if (/^(VARCHAR|CHAR|NVARCHAR|NCHAR|VARBINARY|BINARY)$/.test(type) && Number.isFinite(len) && len > 0) {
+      return type + '(' + len + ')';
+    }
+    return type;
+  }
+
+  function ddlQuoteLiteral(text) {
+    return "'" + String(text).replace(/'/g, "''") + "'";
+  }
+
+  function generateDdlSql(table, options) {
+    const fields = ((table && table.fields) || []).filter(f => f && f.defKey);
+    if (!fields.length) return { sql: '', warnings: ['表 ' + (table && table.defKey || '') + ' 没有字段，无法生成建表语句'], note: '' };
+    const includeComments = !options || options.comments !== false;
+    const lines = fields.map(f => {
+      const parts = [sqlColumn(f, options), ddlDataType(f)];
+      if (Number(f.notNull) === 1) parts.push('NOT NULL');
+      if (isAutoIncrement(f)) parts.push('AUTO_INCREMENT');
+      const literal = formatDefaultValue(f);
+      if (literal !== null && !isAutoIncrement(f)) parts.push('DEFAULT ' + literal);
+      const commentRaw = f.intro || f.defName || '';
+      const comment = String(commentRaw).trim();
+      if (includeComments && comment && comment !== f.defKey) parts.push('COMMENT ' + ddlQuoteLiteral(comment));
+      return '  ' + parts.join(' ');
+    });
+    const pkFields = fields.filter(f => Number(f.primaryKey) === 1 || f.primaryKey === true);
+    if (pkFields.length) {
+      lines.push('  PRIMARY KEY (' + pkFields.map(f => sqlColumn(f, options)).join(', ') + ')');
+    }
+
+    const warnings = [];
+    let indexCount = 0;
+    for (const idx of (table && table.indexes) || []) {
+      const type = String(idx && idx.type || '').toUpperCase();
+      if (type === 'PRIMARY' || String(idx && idx.defKey || '').toUpperCase() === 'PRIMARY') continue;
+      const rawColumns = (idx && idx.fields) || [];
+      if (!rawColumns.length) continue;
+      const columns = [];
+      let valid = true;
+      for (const item of rawColumns) {
+        const fieldId = item && item.fieldId;
+        const fieldDefKey = item && (item.fieldDefKey || item.defKey);
+        const f = fields.find(x => (fieldId && String(x.id) === String(fieldId)) || (fieldDefKey && x.defKey === fieldDefKey));
+        if (!f) {
+          valid = false;
+          break;
+        }
+        columns.push(sqlColumn(f, options) + (String(item && item.sortType || '').toUpperCase() === 'DESC' ? ' DESC' : ''));
+      }
+      if (!valid) {
+        warnings.push('表 ' + table.defKey + ' 的索引 ' + (idx.defKey || '') + ' 存在无法定位的字段，已跳过');
+        continue;
+      }
+      const indexName = idx.defKey || ('idx_' + table.defKey + '_' + (indexCount + 1));
+      const keyType = type === 'UNIQUE' ? 'UNIQUE KEY' : type === 'FULLTEXT' ? 'FULLTEXT KEY' : 'KEY';
+      lines.push('  ' + keyType + ' ' + sqlIdent(indexName, options) + ' (' + columns.join(', ') + ')');
+      indexCount++;
+    }
+
+    const tableCommentRaw = table.intro || (table.defName && table.defName !== table.defKey ? table.defName : '');
+    const tableComment = String(tableCommentRaw || '').trim();
+    let tableOptions = ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+    if (includeComments && tableComment) tableOptions += ' COMMENT=' + ddlQuoteLiteral(tableComment);
+    const sql = 'CREATE TABLE ' + sqlTableRef(table, options) + ' (\n' + lines.join(',\n') + '\n)' + tableOptions + ';';
+    return { sql, warnings, note: '包含 ' + fields.length + ' 个字段、' + indexCount + ' 个索引' };
+  }
+
   function generateStatements(kind, tables, options) {
     const sqls = [];
     const warnings = [];
@@ -220,6 +295,7 @@
       else if (kind === 'delete') r = generateDeleteSql(t, options);
       else if (kind === 'update') r = generateUpdateSql(t, options);
       else if (kind === 'insert') r = generateInsertSql(t, options);
+      else if (kind === 'ddl') r = generateDdlSql(t, options);
       else return { sql: '', warnings: ['不支持的生成类型：' + kind], note: '' };
       if (r.sql) sqls.push(r.sql);
       for (const w of r.warnings || []) warnings.push(w);
@@ -349,6 +425,7 @@
     generateDeleteSql,
     generateUpdateSql,
     generateInsertSql,
+    generateDdlSql,
     generateStatements
   };
 });
