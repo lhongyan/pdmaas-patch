@@ -33,7 +33,7 @@
   }
 
   function loadSqlOptions() {
-    const defaults = { schema: false, placeholder: '?', quote: '' };
+    const defaults = { schema: false, placeholder: '?', quote: '', joinType: 'LEFT', skipUnrelated: false };
     try {
       if (typeof localStorage === 'undefined') return defaults;
       const raw = localStorage.getItem('pdmaas-sql-options');
@@ -43,7 +43,9 @@
       return {
         schema: !!parsed.schema,
         placeholder: ['?', ':name', '#{name}'].includes(parsed.placeholder) ? parsed.placeholder : '?',
-        quote: ['', 'backtick', 'double'].includes(parsed.quote) ? parsed.quote : ''
+        quote: ['', 'backtick', 'double', 'bracket'].includes(parsed.quote) ? parsed.quote : '',
+        joinType: parsed.joinType === 'INNER' ? 'INNER' : 'LEFT',
+        skipUnrelated: !!parsed.skipUnrelated
       };
     } catch (error) {
       return defaults;
@@ -56,7 +58,9 @@
       localStorage.setItem('pdmaas-sql-options', JSON.stringify({
         schema: !!options.schema,
         placeholder: options.placeholder || '?',
-        quote: options.quote || ''
+        quote: options.quote || '',
+        joinType: options.joinType === 'INNER' ? 'INNER' : 'LEFT',
+        skipUnrelated: !!options.skipUnrelated
       }));
     } catch (error) {}
   }
@@ -346,7 +350,7 @@
     quoteLabel.append(document.createTextNode('标识符引用'));
     const quoteSelect = document.createElement('select');
     quoteSelect.className = 'pdmaas-sql-option-select';
-    for (const item of [['', '无'], ['backtick', '`name`（MySQL）'], ['double', '"name"（PostgreSQL/Oracle）']]) {
+    for (const item of [['', '无'], ['backtick', '`name`（MySQL）'], ['double', '"name"（PostgreSQL/Oracle）'], ['bracket', '[name]（SQL Server）']]) {
       const opt = document.createElement('option');
       opt.value = item[0];
       opt.textContent = item[1];
@@ -364,10 +368,40 @@
       saveSqlOptions(sqlState);
       render();
     });
+    const joinLabel = document.createElement('label');
+    joinLabel.className = 'pdmaas-sql-related';
+    joinLabel.append(document.createTextNode('连接方式'));
+    const joinSelect = document.createElement('select');
+    joinSelect.className = 'pdmaas-sql-option-select pdmaas-sql-join-select';
+    for (const pair of [['LEFT', 'LEFT JOIN'], ['INNER', 'INNER JOIN']]) {
+      const opt = document.createElement('option');
+      opt.value = pair[0];
+      opt.textContent = pair[1];
+      joinSelect.appendChild(opt);
+    }
+    joinSelect.value = sqlState.joinType;
+    joinSelect.addEventListener('change', () => {
+      sqlState.joinType = joinSelect.value;
+      saveSqlOptions(sqlState);
+      render();
+    });
+    joinLabel.appendChild(joinSelect);
+    const skipLabel = document.createElement('label');
+    skipLabel.className = 'pdmaas-sql-related';
+    const skipCheck = document.createElement('input');
+    skipCheck.type = 'checkbox';
+    skipCheck.className = 'pdmaas-sql-related-check';
+    skipCheck.checked = sqlState.skipUnrelated;
+    skipCheck.addEventListener('change', () => {
+      sqlState.skipUnrelated = skipCheck.checked;
+      saveSqlOptions(sqlState);
+      render();
+    });
+    skipLabel.append(skipCheck, document.createTextNode('跳过无关联表'));
     const count = document.createElement('span');
     count.className = 'pdmaas-sql-count';
     count.textContent = `已选 ${selection.selectedTables.length} 张表`;
-    controls.append(driverLabel, driverSelect, relatedLabel, schemaLabel, quoteLabel, count);
+    controls.append(driverLabel, driverSelect, relatedLabel, schemaLabel, quoteLabel, joinLabel, skipLabel, count);
 
     const warning = document.createElement('div');
     warning.className = 'pdmaas-sql-warning';
@@ -405,7 +439,9 @@
         relations: scope.relations,
         drivingTableId: driverSelect.value,
         schema: sqlState.schema,
-        quote: sqlState.quote
+        quote: sqlState.quote,
+        joinType: sqlState.joinType,
+        skipUnrelated: sqlState.skipUnrelated
       });
       sqlBox.value = result.sql;
       if (result.warnings.length) {
@@ -443,6 +479,7 @@
   function openPreviewModal(config) {
     const state = loadSqlOptions();
     state.keyId = '';
+    state.batchRows = 1;
     closeModal();
     const overlay = document.createElement('div');
     overlay.id = 'pdmaas-sql-modal';
@@ -501,6 +538,26 @@
       controls.appendChild(keyLabel);
       hasControls = true;
     }
+    if (config.showBatch) {
+      const batchLabel = document.createElement('label');
+      batchLabel.className = 'pdmaas-sql-related';
+      batchLabel.append(document.createTextNode('批量行数'));
+      const batchSelect = document.createElement('select');
+      batchSelect.className = 'pdmaas-sql-option-select pdmaas-sql-batch-select';
+      for (const n of [1, 2, 5, 10, 20, 50]) {
+        const opt = document.createElement('option');
+        opt.value = String(n);
+        opt.textContent = String(n) + ' 行';
+        batchSelect.appendChild(opt);
+      }
+      batchSelect.addEventListener('change', () => {
+        state.batchRows = Number(batchSelect.value);
+        render();
+      });
+      batchLabel.appendChild(batchSelect);
+      controls.appendChild(batchLabel);
+      hasControls = true;
+    }
     if (config.showSchema) {
       const schemaLabel = document.createElement('label');
       schemaLabel.className = 'pdmaas-sql-related';
@@ -545,7 +602,7 @@
       quoteLabel.append(document.createTextNode('标识符引用'));
       const quoteSelect = document.createElement('select');
       quoteSelect.className = 'pdmaas-sql-option-select';
-      for (const item of [['', '无'], ['backtick', '`name`（MySQL）'], ['double', '"name"（PostgreSQL/Oracle）']]) {
+      for (const item of [['', '无'], ['backtick', '`name`（MySQL）'], ['double', '"name"（PostgreSQL/Oracle）'], ['bracket', '[name]（SQL Server）']]) {
         const opt = document.createElement('option');
         opt.value = item[0];
         opt.textContent = item[1];
@@ -777,7 +834,7 @@
     quoteLabel.append(document.createTextNode('引用'));
     const quoteSelect = document.createElement('select');
     quoteSelect.className = 'pdmaas-sql-option-select';
-    for (const pair of [['', '无'], ['backtick', '反引号 `'], ['double', '双引号 "']]) {
+    for (const pair of [['', '无'], ['backtick', '反引号 `'], ['double', '双引号 "'], ['bracket', '方括号 [ ]']]) {
       const opt = document.createElement('option');
       opt.value = pair[0];
       opt.textContent = pair[1];
@@ -790,6 +847,25 @@
     });
     quoteLabel.appendChild(quoteSelect);
     sqlRow.appendChild(quoteLabel);
+
+    const joinLabel = document.createElement('label');
+    joinLabel.className = 'pdmaas-sql-related';
+    joinLabel.append(document.createTextNode('JOIN'));
+    const joinSelect = document.createElement('select');
+    joinSelect.className = 'pdmaas-sql-option-select';
+    for (const pair of [['LEFT', 'LEFT JOIN'], ['INNER', 'INNER JOIN']]) {
+      const opt = document.createElement('option');
+      opt.value = pair[0];
+      opt.textContent = pair[1];
+      joinSelect.appendChild(opt);
+    }
+    joinSelect.value = sqlOptions.joinType || 'LEFT';
+    joinSelect.addEventListener('change', () => {
+      sqlOptions.joinType = joinSelect.value;
+      saveSqlOptions(sqlOptions);
+    });
+    joinLabel.appendChild(joinSelect);
+    sqlRow.appendChild(joinLabel);
 
     const tip = document.createElement('div');
     tip.className = 'pdmaas-settings-tip';
@@ -805,7 +881,7 @@
     resetBtn.textContent = '恢复默认';
     resetBtn.addEventListener('click', () => {
       saveButtonVisibility(defaultButtonVisibility());
-      saveSqlOptions({ schema: false, placeholder: '?', quote: '' });
+      saveSqlOptions({ schema: false, placeholder: '?', quote: '', joinType: 'LEFT', skipUnrelated: false });
       applyToolbarVisibility();
       openSettingsModal();
     });
@@ -948,6 +1024,7 @@
                 keyOptions,
                 showFields: fieldOptions.length > 0,
                 fieldOptions,
+                showBatch: def.kind === 'insert',
                 render: options => generateStatements(def.kind, tables, options)
               });
             });

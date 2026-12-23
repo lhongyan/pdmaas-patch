@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.14.0] - 2026-12-23
+
+### Added
+
+- 关联查询 SELECT 支持 `LEFT JOIN` / `INNER JOIN` 切换
+- 关联查询 SELECT 支持勾选“跳过无关联表”，跳过与驱动表无关联的表而不是生成 CROSS JOIN
+- 设置弹窗可配置默认 JOIN 类型（LEFT/INNER）；JOIN 与跳过无关联表选项会持久化
+- INSERT 支持批量行数选择（1/2/5/10/20/50），一次生成多行 VALUES
+- 标识符引用新增 SQL Server 方括号 `[name]` 风格，并正确转义 `]`
+
+### Tests
+
+- 增加批量 INSERT、方括号引用转义、INNER JOIN 与跳过无关联表的测试
+
 ## [1.13.0] - 2026-12-23
 
 ### Added

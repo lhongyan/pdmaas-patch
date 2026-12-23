@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.13.0
+  | bash -s -- --ref v1.14.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -90,8 +90,9 @@ pdmaas-patch install-launcher --desktop --replace-existing
 - 删除/更新优先按主键，无主键时回退到唯一索引；单表有多个可用键时可手动切换“定位键”
 - 插入语句自动填入字段默认值，跳过自增字段
 - 预览弹窗支持切换是否带 schema 前缀，以及 `?` / `:name` / `#{name}` 占位符风格
-- 支持标识符引用风格切换：无引用、反引号（MySQL）、双引号（PostgreSQL/Oracle）
-- 生成关联查询 SELECT 同样支持 schema 前缀和引用风格；选项会记住上次选择
+- 支持标识符引用风格切换：无引用、反引号（MySQL）、双引号（PostgreSQL/Oracle）、方括号（SQL Server）
+- 生成关联查询 SELECT 同样支持 schema 前缀、引用风格、LEFT/INNER JOIN 与跳过无关联表；选项会记住上次选择
+- INSERT 支持一次生成 1/2/5/10/20/50 行批量 VALUES
 - 工具条末尾有设置按钮：可单独显示/隐藏功能按钮，配置 SQL 默认选项或恢复默认
 
 ## 命令

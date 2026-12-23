@@ -76,4 +76,36 @@ const emptySelection = gen.generateStatements('insert', [t1], { fields: [] });
 assert.strictEqual(emptySelection.sql, '');
 assert.ok(emptySelection.warnings[0].includes('未选择'));
 
+// batch INSERT rows
+const batch2 = gen.generateStatements('insert', [t1], { batchRows: 3, fields: ['user_id'] }).sql;
+assert.strictEqual(batch2, 'INSERT INTO orders\n  (user_id)\nVALUES\n  (?),\n  (?),\n  (?);');
+assert.strictEqual(gen.generateStatements('insert', [t1], { batchRows: 0, fields: ['user_id'] }).sql.includes('(?),\n'), false);
+
+// bracket identifier quote and escaping
+assert.strictEqual(
+  gen.generateStatements('query', [{ ...t1, defKey: 'a]b' }], { quote: 'bracket' }).sql,
+  'SELECT * FROM [a]]b];'
+);
+
+// join type and skipUnrelated for SELECT generator
+const t3 = { id: 't3', defKey: 'unrelated', fields: [{ id: 'x1', defKey: 'id' }], indexes: [] };
+const rel2 = [
+  { source: { tableId: 't1', fieldId: 'o2' }, target: { tableId: 't2', fieldId: 'u1' } }
+];
+const inner = gen.generateSelectSql({
+  tables: [t1, t2, t3], relations: rel2, drivingTableId: 't1', joinType: 'INNER'
+});
+assert.ok(inner.sql.includes('INNER JOIN users AS t2'));
+assert.ok(!inner.sql.includes('LEFT JOIN'));
+assert.ok(inner.sql.includes('CROSS JOIN unrelated'));
+
+const skipped = gen.generateSelectSql({
+  tables: [t1, t2, t3], relations: rel2, drivingTableId: 't1', skipUnrelated: true
+});
+assert.ok(skipped.sql.includes('LEFT JOIN users AS t2'));
+assert.ok(!skipped.sql.includes('unrelated AS'));
+assert.ok(!skipped.sql.includes('t3.'));
+assert.strictEqual(skipped.tables.length, 2);
+assert.ok(skipped.warnings.some(w => w.includes('跳过') && w.includes('unrelated')));
+
 console.log('sql-generator tests passed');

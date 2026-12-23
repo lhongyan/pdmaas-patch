@@ -102,6 +102,7 @@
     const value = String(name || '');
     const quote = options && options.quote;
     if (!quote) return value;
+    if (quote === 'bracket') return '[' + value.split(']').join(']]') + ']';
     const ch = quote === 'backtick' ? '`' : '"';
     return ch + value.split(ch).join(ch + ch) + ch;
   }
@@ -181,8 +182,12 @@
         values.push(sqlPlaceholder(f, options));
       }
     }
+    let batchRows = parseInt(options && options.batchRows, 10);
+    if (!Number.isInteger(batchRows) || batchRows < 1 || batchRows > 1000) batchRows = 1;
+    const rowText = '(' + values.join(', ') + ')';
+    const valuesSql = Array.from({ length: batchRows }, () => rowText).join(',\n  ');
     return {
-      sql: 'INSERT INTO ' + sqlTableRef(table, options) + '\n  (' + columns.join(', ') + ')\nVALUES\n  (' + values.join(', ') + ');',
+      sql: 'INSERT INTO ' + sqlTableRef(table, options) + '\n  (' + columns.join(', ') + ')\nVALUES\n  ' + valuesSql + ';',
       warnings: [],
       note: defaults.length ? '已自动填入默认值：' + defaults.join('，') : ''
     };
@@ -272,12 +277,21 @@
       const next = ordered.find(t => !visited.has(t.id));
       if (!next) break;
       visited.add(next.id);
+      if (input.skipUnrelated) {
+        warnings.push('跳过与驱动表无关联关系的表 ' + next.defKey);
+        continue;
+      }
       queue.push(next.id);
       joins.push({ tableId: next.id, condition: '', cross: true });
       warnings.push('表 ' + next.defKey + ' 与驱动表无关联关系，使用 CROSS JOIN');
     }
+    const includedIds = new Set([driving.id]);
+    for (const j of joins) {
+      if (!j.cross || !input.skipUnrelated) includedIds.add(j.tableId);
+    }
     const columns = [];
     for (const t of ordered) {
+      if (!includedIds.has(t.id)) continue;
       const alias = aliases.get(t.id);
       const fields = (t.fields || []).map(fieldKey).filter(Boolean);
       if (!fields.length) {
@@ -287,19 +301,22 @@
       for (const f of fields) columns.push('  ' + alias + '.' + sqlIdent(f, input));
     }
     const tableRef = t => sqlTableRef(t, input) + ' AS ' + aliases.get(t.id);
+    const joinClause = input.joinType === 'INNER' ? 'INNER JOIN' : 'LEFT JOIN';
     let sql = 'SELECT\n' + columns.join(',\n') + '\nFROM ' + tableRef(driving);
     for (const j of joins) {
       const t = tableById.get(j.tableId);
       if (!t) continue;
       if (j.cross) sql += '\nCROSS JOIN ' + tableRef(t);
-      else sql += '\nLEFT JOIN ' + tableRef(t) + '\n  ON ' + j.condition;
+      else sql += '\n' + joinClause + ' ' + tableRef(t) + '\n  ON ' + j.condition;
     }
     sql += ';';
     return {
       sql,
       warnings,
       drivingTableId: driving.id,
-      tables: ordered.map(t => ({ id: t.id, defKey: t.defKey, alias: aliases.get(t.id) }))
+      tables: ordered
+        .filter(t => includedIds.has(t.id))
+        .map(t => ({ id: t.id, defKey: t.defKey, alias: aliases.get(t.id) }))
     };
   }
 
