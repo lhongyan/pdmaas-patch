@@ -280,6 +280,7 @@ class AsarPatchTest(unittest.TestCase):
         env = dict(
             os.environ,
             HOME=str(home),
+            XDG_DATA_HOME=str(home / ".local" / "share"),
             PDMAAS_PATCH_HOME=str(config),
             PDMAAS_PATCH_BIN=str(installed_bin),
         )
@@ -326,7 +327,7 @@ class AsarPatchTest(unittest.TestCase):
         old_entry = apps / "pdmaas-old.desktop"
         old_content = "[Desktop Entry]\nType=Application\nName=PDMaas\nExec=/opt/PDMaas-Pro/pdmaas-pro %U\nIcon=pdmaas-pro\n"
         old_entry.write_text(old_content, encoding="utf-8")
-        env = dict(os.environ, HOME=str(home), PDMAAS_PATCH_BIN=str(BIN))
+        env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(home / ".local" / "share"), PDMAAS_PATCH_BIN=str(BIN))
         result = subprocess.run(
             ["bash", str(BIN), "install-launcher", "--desktop", "--replace-existing", "--app-dir", "/opt/PDMaas-Pro"],
             capture_output=True, text=True, env=env,

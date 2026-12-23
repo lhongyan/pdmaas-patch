@@ -34,6 +34,8 @@ class InstallerCliTest(unittest.TestCase):
         build_asar(self.asar)
         self.env = dict(self.env_base())
         self.env["HOME"] = str(self.home)
+        self.env["XDG_CONFIG_HOME"] = str(self.home / ".config")
+        self.env["XDG_DATA_HOME"] = str(self.home / ".local" / "share")
         self.env.pop("PDMAAS_PATCH_HOME", None)
 
     def env_base(self):
