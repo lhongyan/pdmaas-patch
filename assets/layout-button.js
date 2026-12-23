@@ -7,7 +7,6 @@
   const selector = '.' + toolbarClass;
   const customToolbarClass = 'pdmaas-custom-toolbar';
   const BEAUTIFY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/><path d="M5 15l.6 1.6L7 17l-1.4.6L5 19l-.6-1.4L3 17l1.4-.4L5 15z"/></svg>';
-  const ELK_BEAUTIFY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="6" height="4.5" rx="1"/><rect x="15" y="15.5" width="6" height="4.5" rx="1"/><path d="M9 6.25h3.5A2.5 2.5 0 0 1 15 8.75v3A3.5 3.5 0 0 0 18.5 15H20M9 6.25c4.5 0 5 11.5 10 11.5"/></svg>';
 
   function customToolbarFor(toolbar, create) {
     const relation = toolbar && toolbar.closest('.pdmaas-desgin-container-model-relation');
@@ -221,35 +220,6 @@
     try { legacyBeautifiedGraph(graph); } catch (error) {}
   }
 
-  const ELK_CONNECTOR_NAME = 'pdmaasElkCurve';
-  const ELK_PATCH_FLAG = '__pdmaasElkCurvePatched';
-
-  function elkCurveConnector(sourcePoint, targetPoint, routePoints, options, edgeView) {
-    let d = options && typeof options.d === 'string' ? options.d : '';
-    if (!d && edgeView && edgeView.cell && typeof edgeView.cell.getConnector === 'function') {
-      try {
-        const conn = edgeView.cell.getConnector();
-        if (conn && conn.args && typeof conn.args.d === 'string') d = conn.args.d;
-      } catch (e) {}
-    }
-    if (d) return d;
-    const pts = [];
-    if (sourcePoint) pts.push(sourcePoint);
-    if (Array.isArray(routePoints)) for (const p of routePoints) if (p) pts.push(p);
-    if (targetPoint) pts.push(targetPoint);
-    return pointPath(pts);
-  }
-
-  function ensureElkCurveConnector(graph) {
-    if (!graph) return;
-    const Ctor = graph.constructor;
-    if (!Ctor || typeof Ctor.registerConnector !== 'function') return;
-    if (!Ctor[ELK_PATCH_FLAG]) {
-      Ctor.registerConnector(ELK_CONNECTOR_NAME, elkCurveConnector, true);
-      Ctor[ELK_PATCH_FLAG] = true;
-    }
-  }
-
   function canonicalPort(node, portId, suffix) {
     const m = /^(.*)_(in|out)$/.exec(portId || '');
     if (!m) return null;
@@ -258,28 +228,12 @@
   }
 
   function writePlan(graph, plan) {
-    const isElk = plan && plan.engine === 'elk';
-    if (isElk) ensureElkCurveConnector(graph);
     graph.batchUpdate('pdmaas-beautify', () => {
       for (const n of plan.nodes) graph.getCellById(n.id).position(n.x,n.y);
       for (const r of plan.routes || []) {
         const edge=graph.getCellById(r.id);
         if (!edge) continue;
         edge.setRouter('normal');
-        if (isElk) {
-          edge.setConnector(ELK_CONNECTOR_NAME, { d: r.path || '' });
-          const srcEl = edge.getSource && edge.getSource(), tgtEl = edge.getTarget && edge.getTarget();
-          if (srcEl && r.sourcePort && srcEl.port !== r.sourcePort) {
-            const n = graph.getCellById(srcEl.cell);
-            if (n && n.hasPort && n.hasPort(r.sourcePort)) edge.setSource({ ...srcEl, port: r.sourcePort });
-          }
-          if (tgtEl && r.targetPort && tgtEl.port !== r.targetPort) {
-            const n = graph.getCellById(tgtEl.cell);
-            if (n && n.hasPort && n.hasPort(r.targetPort)) edge.setTarget({ ...tgtEl, port: r.targetPort });
-          }
-          edge.setVertices((r.points || []).slice());
-          continue;
-        }
         edge.setConnector('normal');
         const src=edge.getSource(), tgt=edge.getTarget();
         const collapsed = port => /^more_(in|out)$/.test(port || '');
@@ -328,30 +282,25 @@
     return parts.join(';');
   }
 
-  function loadEngineSource(fileName) {
+  function loadEngineSource() {
     if (typeof require === 'function' && typeof __dirname !== 'undefined') {
       const fs = require('fs'), path = require('path');
-      return fs.readFileSync(path.join(__dirname, fileName || 'layout-engine.js'), 'utf8');
+      return fs.readFileSync(path.join(__dirname, 'layout-engine.js'), 'utf8');
     }
     throw Error('无法读取布局引擎源码');
   }
 
-  function buildWorkerSource(engineSource, globalName, preludeSource) {
-    const gname = JSON.stringify(globalName || 'PDMAASLayout');
-    return (preludeSource ? String(preludeSource) + '\n' : '') + String(engineSource) + '\n;self.onmessage = function (ev) {\n'
+  function buildWorkerSource(engineSource) {
+    return String(engineSource) + '\n;self.onmessage = function (ev) {\n'
       + '  var data = ev.data || {};\n'
       + '  if (data.type !== "arrange") return;\n'
       + '  var t0 = Date.now();\n'
       + '  try {\n'
-      + '    var result = globalThis[' + gname + '].arrange(data.input, {\n'
+      + '    var plan = globalThis.PDMAASLayout.arrange(data.input, {\n'
       + '      timeBudgetMs: data.timeBudgetMs || 0,\n'
       + '      onProgress: function (p) { self.postMessage({ type: "progress", progress: p }); }\n'
       + '    });\n'
-      + '    Promise.resolve(result).then(function (plan) {\n'
-      + '      self.postMessage({ type: "result", plan: plan, elapsedMs: Date.now() - t0 });\n'
-      + '    }, function (err) {\n'
-      + '      self.postMessage({ type: "error", code: (err && err.code) || "LAYOUT_ERROR", message: (err && err.message) || String(err), elapsedMs: Date.now() - t0 });\n'
-      + '    });\n'
+      + '    self.postMessage({ type: "result", plan: plan, elapsedMs: Date.now() - t0 });\n'
       + '  } catch (err) {\n'
       + '    self.postMessage({ type: "error", code: (err && err.code) || "LAYOUT_ERROR", message: (err && err.message) || String(err), elapsedMs: Date.now() - t0 });\n'
       + '  }\n'
@@ -372,7 +321,7 @@
           cleanupWorker();
           onProgress({ stage: 'candidates', ratio: 0, fallback: true });
           setTimeout(() => {
-            try { Promise.resolve(engine.arrange(input, { timeBudgetMs, onProgress })).then(plan => resolve({ plan, usedFallback: true }), reject); }
+            try { resolve({ plan: engine.arrange(input, { timeBudgetMs, onProgress }), usedFallback: true }); }
             catch (err) { reject(err); }
           }, 0);
         }
@@ -387,9 +336,7 @@
           if (typeof opts.workerFactory === 'function') {
             worker = opts.workerFactory();
           } else {
-            const engineSrc = opts.engineSource || loadEngineSource(opts.engineFile);
-            const preludeSrc = typeof opts.preludeLoader === 'function' ? opts.preludeLoader() : (opts.preludeSource || '');
-            const src = buildWorkerSource(engineSrc, opts.globalName || 'PDMAASLayout', preludeSrc);
+            const src = buildWorkerSource(engineSourceOpt || loadEngineSource());
             const blob = new Blob([src], { type: 'application/javascript' });
             blobUrl = URL.createObjectURL(blob);
             worker = new Worker(blobUrl);
@@ -488,10 +435,6 @@
     curves: ['曲线与走线验证', 80, 99],
     'route-gen': ['生成候选走线', 80, 90],
     measure: ['交叉与重合校验', 80, 96],
-    'elk-layout': ['ELK 分层与交叉最小化', 2, 45],
-    'elk-curves': ['圆角平滑曲线拟合', 45, 60],
-    deoverlap: ['分车道去重合调整', 60, 86],
-    verify: ['几何指标复核', 86, 99],
     done: ['完成', 100, 100]
   };
 
@@ -530,153 +473,7 @@
 
   function install(engine, installOpts) {
     installOpts = installOpts || {};
-    const elkEngine = installOpts.elkEngine || null;
-    const defaultElkTip = '大图/复杂关系美化（ELK 分层）：交叉更少、不穿节点，支持更大画布（后台计算，可取消）';
-    const v1Tip = '一键美化：紧凑排布并生成圆滑曲线连线（后台计算，可取消）';
     let warnedMissingAnchor = false;
-    let cachedElkSrc = null;
-    const loadElkBundled = () => {
-      if (installOpts.elkBundledSource) return installOpts.elkBundledSource;
-      if (!cachedElkSrc) cachedElkSrc = loadEngineSource('elk.bundled.js');
-      return cachedElkSrc;
-    };
-
-    function createJobControl(toolbar, bar, cfg) {
-      const control=document.createElement('span');
-      control.className=cfg.wrapperCls;
-      const button=document.createElement('button');
-      button.type='button';
-      button.className=cfg.btnCls;
-      button.innerHTML=cfg.icon;
-      button.dataset.tip=cfg.tip;
-      button.setAttribute('aria-label',cfg.aria);
-      const status=document.createElement('span');
-      status.className='pdmaas-beautify-status'+(cfg.isElk ? ' pdmaas-elk-status' : '');
-      status.setAttribute('role','status');
-      status.hidden=true;
-      control.append(button,status);
-
-      const shared = toolbar.__pdmaasBeautifyShared || (toolbar.__pdmaasBeautifyShared = { buttons: [], jobs: [], panel: null });
-      if (!shared.buttons.includes(button)) shared.buttons.push(button);
-      const syncButtons = () => { for (const b of shared.buttons) if (b.isConnected || shared.buttons.length === 1) b.disabled = shared.jobs.length > 0; };
-
-      let runningJob=null, showTimer=null, clockTimer=null, statusTimeout=null, startAt=0;
-      const now=()=> (typeof performance!=='undefined' && performance.now ? performance.now() : Date.now());
-      const showStatus=text => {
-        status.textContent=text;
-        status.hidden=false;
-        clearTimeout(statusTimeout);
-        statusTimeout=setTimeout(()=>{status.hidden=true;},6000);
-      };
-      const updateTime=() => {
-        if (!shared.panel || shared.panel.el.hidden) return;
-        shared.panel.timeEl.textContent=((now()-startAt)/1000).toFixed(1)+'s';
-      };
-      const updateProgress=p => {
-        if (!p || !shared.panel) return;
-        const info=STAGE_PROGRESS[p.stage] || ['布局计算中', 20, 95];
-        const target=info[1]+(info[2]-info[1])*(Number(p.ratio)||0);
-        if (target>shared.panel.shown) shared.panel.shown=target;
-        const pct=Math.min(100, Math.round(shared.panel.shown));
-        shared.panel.fill.style.width=pct+'%';
-        shared.panel.stageEl.textContent=info[0]+' · '+pct+'%';
-        updateTime();
-      };
-      const cleanupJob=() => {
-        clearTimeout(showTimer); showTimer=null;
-        clearInterval(clockTimer); clockTimer=null;
-        runningJob=null;
-        if (!shared.jobs.length) {
-          shared.jobs = [];
-          if (shared.panel) shared.panel.el.hidden=true;
-          const rel=toolbar.closest('.pdmaas-desgin-container-model-relation');
-          if (rel) rel.__pdmaasCancelActive = null;
-        }
-        syncButtons();
-        button.removeAttribute('aria-busy');
-        button.classList.remove('pdmaas-beautify-busy');
-        button.dataset.tip=cfg.tip;
-      };
-
-      bar.appendChild(control);
-      button.addEventListener('mousedown', e => e.stopPropagation());
-      button.addEventListener('click', e => {
-        e.stopPropagation();
-        if (runningJob || shared.jobs.length) return;
-        try {
-          const live=canvasProps(toolbar);
-          if (!live || live.readonly || !toolbar.isConnected) throw Error('当前画布不可编辑');
-          const graph=live.getGraph();
-          const relation=toolbar.closest('.pdmaas-desgin-container-model-relation') || document.body;
-          status.hidden=true;
-          startAt=now();
-          if (!shared.panel || !shared.panel.el.isConnected) {
-            shared.panel=createProgressPanel(relation, () => {
-              const c = relation.__pdmaasCancelActive;
-              if (typeof c === 'function') c();
-            });
-          } else if (shared.panel.el.parentNode !== relation) {
-            relation.appendChild(shared.panel.el);
-          }
-          shared.panel.shown=0;
-          shared.panel.fill.style.width='0%';
-          shared.panel.stageEl.textContent='准备布局数据';
-          shared.panel.timeEl.textContent='0.0s';
-          shared.panel.el.hidden=true; // 延迟 150ms 显示，避免快任务闪烁
-
-          const jobOpts = cfg.isElk ? {
-            timeBudgetMs: 4000,
-            hardTimeoutMs: 12000,
-            engineFile: 'layout-elk.js',
-            globalName: 'PDMAASLayoutElk',
-            engineSource: installOpts.elkEngineSource,
-            preludeLoader: loadElkBundled,
-            onProgress: updateProgress
-          } : {
-            timeBudgetMs: 2000,
-            hardTimeoutMs: 5000,
-            engineSource: installOpts.engineSource,
-            onProgress: updateProgress
-          };
-          const job=startAsyncBeautify(graph, cfg.engine, jobOpts);
-          runningJob=job;
-          shared.jobs.push(job);
-          relation.__pdmaasCancelActive = () => { try { job.cancel(); } catch (e) {} };
-          syncButtons();
-          button.setAttribute('aria-busy','true');
-          button.classList.add('pdmaas-beautify-busy');
-          button.dataset.tip='美化计算中…可点击上方进度条的“取消”终止';
-          showTimer=setTimeout(()=>{ if (runningJob===job && shared.panel) shared.panel.el.hidden=false; },150);
-          clockTimer=setInterval(updateTime,100);
-          const finishJob=(fn) => {
-            const idx = shared.jobs.indexOf(job);
-            if (idx !== -1) shared.jobs.splice(idx, 1);
-            cleanupJob(); fn();
-          };
-          job.promise.then(result => {
-            finishJob(() => {
-              if (result.discarded) { showStatus(result.reason || '画布已修改，本次结果未应用'); return; }
-              const m=result.metrics || {};
-              const sec=((result.elapsedMs || (now()-startAt))/1000).toFixed(2);
-              const ov=m.overlaps == null ? 0 : m.overlaps, cr=m.crossings == null ? 0 : m.crossings;
-              showStatus(`已美化 · ${ov} 处重合 · ${cr} 处交叉 · 计算 ${sec}s · 可撤销`);
-            });
-          }, error => {
-            finishJob(() => {
-              const code=error && error.code;
-              if (code==='CANCELLED') showStatus('已取消美化，画布保持原样');
-              else if (code==='BUDGET_EXCEEDED' || code==='HARD_TIMEOUT') showStatus('美化超时：限定时间内未找到满足条件的布局，已保留原布局');
-              else showStatus((error && error.message) || '美化失败');
-            });
-          });
-        } catch (error) {
-          cleanupJob();
-          showStatus((error && error.message) || '美化失败');
-        }
-      });
-      return control;
-    }
-
     function mount() {
       document.querySelectorAll(selector).forEach(toolbar => {
         const props=canvasProps(toolbar);
@@ -684,40 +481,125 @@
           try { ensureNormalConnector(props.getGraph()); } catch (error) {}
         }
         let bar=customToolbarFor(toolbar, false);
-        const v1Existing=(bar && bar.querySelector('.pdmaas-beautify-control')) || toolbar.querySelector('.pdmaas-beautify-control');
-        const elkExisting=bar && bar.querySelector('.pdmaas-elk-control');
+        const existing=(bar && bar.querySelector('.pdmaas-beautify-control')) || toolbar.querySelector('.pdmaas-beautify-control');
         const icon=toolbar.querySelector('.icon-magic-stick');
         if (!icon && props && !warnedMissingAnchor) {
           warnedMissingAnchor = true;
           console.warn('pdmaas-patch: 未找到画布工具条锚点，当前 PDMaas 版本可能不兼容');
         }
         if (!props || props.readonly || !icon) {
-          v1Existing?.remove();
-          elkExisting?.remove();
+          existing?.remove();
           if (bar && !bar.children.length) bar.remove();
           return;
         }
-        if (!bar) bar=customToolbarFor(toolbar, true);
-        if (!bar) return;
+        if (existing) return;
         const slot=icon.closest('.'+toolbarClass+'-item');
         if (!slot) return;
-
-        let v1El = v1Existing;
-        if (!v1El) {
-          v1El = createJobControl(toolbar, bar, {
-            isElk: false, wrapperCls: 'pdmaas-beautify-control', btnCls: 'pdmaas-beautify',
-            icon: BEAUTIFY_ICON, tip: v1Tip, aria: '一键美化', engine
-          });
-          const sql=bar.querySelector('.pdmaas-sql-control');
-          if (sql) sql.before(v1El);
-        }
-        if (elkEngine && !elkExisting) {
-          const elkEl = createJobControl(toolbar, bar, {
-            isElk: true, wrapperCls: 'pdmaas-elk-control', btnCls: 'pdmaas-beautify pdmaas-elk-btn',
-            icon: ELK_BEAUTIFY_ICON, tip: defaultElkTip, aria: '大图美化(ELK)', engine: elkEngine
-          });
-          v1El.after(elkEl);
-        }
+        const control=document.createElement('span');
+        control.className='pdmaas-beautify-control';
+        const button=document.createElement('button');
+        button.type='button';
+        button.className='pdmaas-beautify';
+        button.innerHTML=BEAUTIFY_ICON;
+        button.dataset.tip='一键美化：紧凑排布并生成圆滑曲线连线（后台计算，可取消）';
+        button.setAttribute('aria-label','一键美化');
+        const status=document.createElement('span');
+        status.className='pdmaas-beautify-status';
+        status.setAttribute('role','status');
+        status.hidden=true;
+        let statusTimeout, showTimer, clockTimer, activeJob=null, panel=null, startAt=0;
+        const now=()=> (typeof performance!=='undefined' && performance.now ? performance.now() : Date.now());
+        const showStatus=text => {
+          status.textContent=text;
+          status.hidden=false;
+          clearTimeout(statusTimeout);
+          statusTimeout=setTimeout(()=>{status.hidden=true;},6000);
+        };
+        const updateTime=() => {
+          if (!panel || panel.el.hidden) return;
+          panel.timeEl.textContent=((now()-startAt)/1000).toFixed(1)+'s';
+        };
+        const updateProgress=p => {
+          if (!p || !panel) return;
+          const info=STAGE_PROGRESS[p.stage] || ['布局计算中', 20, 95];
+          const target=info[1]+(info[2]-info[1])*(Number(p.ratio)||0);
+          if (target>panel.shown) panel.shown=target;
+          const pct=Math.min(100, Math.round(panel.shown));
+          panel.fill.style.width=pct+'%';
+          panel.stageEl.textContent=info[0]+' · '+pct+'%';
+          updateTime();
+        };
+        const cleanupJob=() => {
+          clearTimeout(showTimer); showTimer=null;
+          clearInterval(clockTimer); clockTimer=null;
+          if (panel) panel.el.hidden=true;
+          activeJob=null;
+          button.disabled=false;
+          button.removeAttribute('aria-busy');
+          button.classList.remove('pdmaas-beautify-busy');
+          button.dataset.tip='一键美化：紧凑排布并生成圆滑曲线连线（后台计算，可取消）';
+        };
+        control.append(button,status);
+        bar=customToolbarFor(toolbar, true);
+        if (!bar) return;
+        const sql=bar.querySelector('.pdmaas-sql-control');
+        if (sql) sql.before(control);
+        else bar.appendChild(control);
+        button.addEventListener('mousedown', e => e.stopPropagation());
+        button.addEventListener('click', e => {
+          e.stopPropagation();
+          if (activeJob) return;
+          try {
+            const live=canvasProps(toolbar);
+            if (!live || live.readonly || !toolbar.isConnected) throw Error('当前画布不可编辑');
+            const graph=live.getGraph();
+            const relation=toolbar.closest('.pdmaas-desgin-container-model-relation') || document.body;
+            status.hidden=true;
+            startAt=now();
+            if (!panel) {
+              panel=createProgressPanel(relation, () => { if (activeJob) activeJob.cancel(); });
+            } else if (panel.el.parentNode !== relation) {
+              relation.appendChild(panel.el);
+            }
+            panel.shown=0;
+            panel.fill.style.width='0%';
+            panel.stageEl.textContent='准备布局数据';
+            panel.timeEl.textContent='0.0s';
+            panel.el.hidden=true; // 延迟 150ms 显示，避免快任务闪烁
+            activeJob=startAsyncBeautify(graph, engine, {
+              timeBudgetMs: 2000,
+              hardTimeoutMs: 5000,
+              engineSource: installOpts.engineSource,
+              onProgress: updateProgress
+            });
+            button.disabled=true;
+            button.setAttribute('aria-busy','true');
+            button.classList.add('pdmaas-beautify-busy');
+            button.dataset.tip='美化计算中…可点击上方进度条的“取消”终止';
+            showTimer=setTimeout(()=>{ if (activeJob && panel) panel.el.hidden=false; },150);
+            clockTimer=setInterval(updateTime,100);
+            const finishJob=(fn) => { cleanupJob(); fn(); };
+            activeJob.promise.then(result => {
+              finishJob(() => {
+                if (result.discarded) { showStatus(result.reason || '画布已修改，本次结果未应用'); return; }
+                const m=result.metrics || {};
+                const sec=((result.elapsedMs || (now()-startAt))/1000).toFixed(2);
+                const ov=m.overlaps == null ? 0 : m.overlaps, cr=m.crossings == null ? 0 : m.crossings;
+                showStatus(`已美化 · ${ov} 处重合 · ${cr} 处交叉 · 计算 ${sec}s · 可撤销`);
+              });
+            }, error => {
+              finishJob(() => {
+                const code=error && error.code;
+                if (code==='CANCELLED') showStatus('已取消美化，画布保持原样');
+                else if (code==='BUDGET_EXCEEDED' || code==='HARD_TIMEOUT') showStatus('美化超时：限定时间内未找到满足条件的布局，已保留原布局');
+                else showStatus((error && error.message) || '美化失败');
+              });
+            });
+          } catch (error) {
+            cleanupJob();
+            showStatus((error && error.message) || '美化失败');
+          }
+        });
       });
     }
     let frame;
@@ -732,7 +614,7 @@
         if (!hit) {
           for (const n of m.removedNodes) {
             if (n.nodeType !== 1) continue;
-            if (n.matches && (n.matches('.' + customToolbarClass) || n.matches('.pdmaas-beautify-control') || n.matches('.pdmaas-elk-control'))) { hit = true; break; }
+            if (n.matches && (n.matches('.' + customToolbarClass) || n.matches('.pdmaas-beautify-control'))) { hit = true; break; }
             if (n.querySelector && n.querySelector('.' + customToolbarClass + ', .pdmaas-beautify-control')) { hit = true; break; }
           }
         }
@@ -744,5 +626,5 @@
     mount();
   }
 
-  return { install, apply, snapshot, buildWorkerSource, startAsyncBeautify, canvasToken, elkCurveConnector };
+  return { install, apply, snapshot, buildWorkerSource, startAsyncBeautify, canvasToken };
 });

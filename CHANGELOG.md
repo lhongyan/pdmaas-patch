@@ -1,22 +1,5 @@
 # Changelog
 
-## [1.21.0] - 2026-12-23
-
-### Added
-
-- 新增独立「大图美化(ELK)」按钮（分支曲线图标，位于原美化按钮右侧）：基于 ELK Layered 分层算法（端口 `FIXED_POS` 对齐字段行 + 正交路由 + 圆角三次贝塞尔曲线）与分车道去重合后处理；原「一键美化」按钮保持不变
-- 新按钮复用 Web Worker 后台计算（Blob 内嵌 ELK 核心与适配器，兼容 `file://` 环境）、150ms 延迟显示的进度条、取消（取消后不写回画布）、5s 默认后处理软预算与 12s 硬超时、画布修改丢弃结果保护及单次 `batchUpdate` 撤销
-- 自定义 `pdmaasElkCurve` X6 连接器通过原生 `connector.args` 渲染精确三次贝塞尔 SVG 路径；工具条设置弹窗新增独立的「大图美化(ELK)」显隐开关
-- 原美化按钮与 ELK 美化按钮互斥执行（任一运行期间另一个按钮禁用），互不干扰写回方式
-
-### Third-party
-
-- 集成未修改的 `elkjs` 0.12.2 `elk.bundled.js`（EPL-2.0），随附许可证文件 `assets/LICENSE-elkjs.txt` 与根目录 `THIRD_PARTY_NOTICES.md`
-
-### Tests
-
-- 新增 `tests/layout-elk.test.js`（适配器排布/曲线/去重合/锁定节点/Worker 源码与连接器）与 `tests/layout-elk-worker.test.py`（真实 Chrome `file://` Blob Worker 内运行 ELK、`pdmaasElkCurve` 写回、取消保护、双按钮 UI 与 V1 独立工作），接入 CI
-
 ## [1.20.0] - 2026-12-23
 
 ### Added

@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.21.0
+  | bash -s -- --ref v1.20.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -84,10 +84,9 @@ pdmaas-patch install-launcher --desktop --replace-existing
 ## 功能
 
 - Gruvbox 深色主题及首屏深色启动
-- 画布关系图双美化按钮：原「一键美化」（紧凑网格 + 曲线）与新增「大图美化(ELK)」（ELK 分层算法 + 字段端口对齐 + 圆角三次贝塞尔曲线 + 分车道去重合，面向大图/复杂外键关系，支持超过 150 节点/350 边的画布）
-- 两种美化均在 Web Worker 后台计算，复用底部阶段进度条、取消、时间预算保护与单次撤销
+- 画布关系图一键美化（Web Worker 后台计算、底部阶段进度条与取消、2s 软预算保护、紧凑曲线排布）
 - 选中节点及其关联节点/连线高亮、数据流动效果
-- 画布独立图标工具条：一键美化、大图美化(ELK)、生成关联查询 SQL、复制表名、查询语句、删除语句、更新语句、插入语句（均可在设置弹窗单独开关）
+- 画布独立图标工具条：一键美化、生成关联查询 SQL、复制表名、查询语句、删除语句、更新语句、插入语句
 - 删除/更新优先按主键，无主键时回退到唯一索引；单表有多个可用键时可手动切换“定位键”
 - 插入语句自动填入字段默认值，跳过自增字段
 - 预览弹窗支持切换是否带 schema 前缀，以及 `?` / `:name` / `#{name}` 占位符风格
@@ -152,9 +151,7 @@ assets/          注入到 ~/.config/pdmaas-patch 的主题和脚本
   theme.css      主题样式
   theme.js       页面增强、高亮、滚动等逻辑
   preload.js     首屏深色背景
-  layout-engine.js / layout-button.js  一键美化（含 ELK 新按钮接入）
-  layout-elk.js  ELK 适配与分车道去重合
-  elk.bundled.js / LICENSE-elkjs.txt  第三方 ELK(elkjs 0.12.2) 原样库与 EPL-2.0 许可证
+  layout-engine.js / layout-button.js  一键美化
   sql-generator.js  纯 SQL 生成逻辑（无 DOM 依赖）
   sql-button.js  工具条、SQL 弹窗和画布数据读取
 bin/pdmaas-patch 管理命令
@@ -165,7 +162,6 @@ tests/           自动化测试（Python asar 测试、Node SQL 生成测试）
 .github/         CI 配置
 CHANGELOG.md     版本变更记录
 LICENSE          许可证
-THIRD_PARTY_NOTICES.md  第三方开源组件声明
 SECURITY.md      安全与校验说明
 CONTRIBUTING.md  贡献与开发测试说明
 ```
@@ -176,18 +172,12 @@ CONTRIBUTING.md  贡献与开发测试说明
 python3 -m unittest discover -s tests -v
 python3 tests/theme-canvas.test.py
 python3 tests/layout-worker.test.py
-python3 tests/layout-elk-worker.test.py
 node tests/layout-async.test.js
-node tests/layout-elk.test.js
 node tests/sql-generator.test.js
 node tests/sql-button.test.js
 node tests/canvas-selection.test.js
 bash -n install.sh bin/pdmaas-patch
 ```
-
-## 第三方开源组件
-
-`assets/elk.bundled.js` 为未修改的 [elkjs](https://github.com/kieler/elkjs) 0.12.2（Eclipse Public License 2.0），许可证原文随附于 `assets/LICENSE-elkjs.txt` 并见 `THIRD_PARTY_NOTICES.md`。运行时 ELK 在 Blob Web Worker 中执行，无需联网或额外依赖。
 
 ## 注意
 

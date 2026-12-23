@@ -328,7 +328,6 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
 }
 
 .pdmaas-custom-toolbar .pdmaas-beautify-control,
-.pdmaas-custom-toolbar .pdmaas-elk-control,
 .pdmaas-custom-toolbar .pdmaas-sql-control {
   margin-left: 0;
 }
@@ -344,12 +343,6 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
   position: relative;
   display: inline-flex;
   margin-left: 8px;
-}
-
-.pdmaas-elk-control {
-  position: relative;
-  display: inline-flex;
-  margin-left: 2px;
 }
 
 .pdmaas-beautify,

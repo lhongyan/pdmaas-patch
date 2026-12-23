@@ -73,8 +73,6 @@ class InstallerCliTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr + "\n" + result.stdout)
         config = self.home / ".config" / "pdmaas-patch"
         self.assertTrue((config / "assets" / "sql-generator.js").exists())
-        for extra in ("layout-elk.js", "elk.bundled.js", "LICENSE-elkjs.txt"):
-            self.assertTrue((config / "assets" / extra).exists(), extra)
         self.assertTrue((self.home / ".local" / "bin" / "pdmaas-patch").exists())
         self.assertEqual(inspect(self.asar)["state"], "patched")
         instances = list((config / "instances").glob("*/state.json"))
