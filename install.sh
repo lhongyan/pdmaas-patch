@@ -158,12 +158,26 @@ fi
 CONFIG_DIR="${PDMAAS_PATCH_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/pdmaas-patch}"
 mkdir -p "$CONFIG_DIR/assets" "$CONFIG_DIR/lib" "$BIN_DIR"
 
+NEED_BACKUP=0
 if [ -d "$CONFIG_DIR/assets" ]; then
+  for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js; do
+    if [ -f "$CONFIG_DIR/assets/$file" ] && ! cmp -s "$SRC/assets/$file" "$CONFIG_DIR/assets/$file"; then
+      NEED_BACKUP=1
+    fi
+  done
+fi
+if [ "$NEED_BACKUP" = "1" ]; then
   BACKUP_ASSETS="$CONFIG_DIR/backups/assets-$(date +%Y%m%d%H%M%S)"
-  if [ -f "$CONFIG_DIR/assets/theme.css" ]; then
-    mkdir -p "$BACKUP_ASSETS"
-    cp -a "$CONFIG_DIR/assets/." "$BACKUP_ASSETS/"
-  fi
+  mkdir -p "$BACKUP_ASSETS"
+  cp -a "$CONFIG_DIR/assets/." "$BACKUP_ASSETS/"
+  KEEP_BACKUPS="${PDMAAS_PATCH_KEEP_BACKUPS:-5}"
+  find "$CONFIG_DIR/backups" -mindepth 1 -maxdepth 1 -type d -name 'assets-*' -printf '%T@\t%p\n' 2>/dev/null \
+    | sort -rn \
+    | tail -n +$((KEEP_BACKUPS + 1)) \
+    | cut -f2- \
+    | while IFS= read -r old_backup; do
+        rm -rf -- "$old_backup"
+      done
 fi
 
 for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js; do

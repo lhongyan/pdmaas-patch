@@ -27,7 +27,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.2.0
+  | bash -s -- --ref v1.3.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -54,10 +54,12 @@ bash install.sh --app-dir /path/to/PDMaas-Pro
 ```bash
 pdmaas-patch status          # 查看补丁状态、PDMaas 版本和备份
 pdmaas-patch check           # 只读预检：版本、锚点、资源、补丁状态
+pdmaas-patch doctor          # 环境、资源、旧版残留和备份完整诊断
 pdmaas-patch apply           # 应用补丁（已安装时不会重复修改）
 pdmaas-patch apply --dry-run # 等价于 check，不写入
 pdmaas-patch restore         # 恢复原始 main.js
 pdmaas-patch update          # 检查 GitHub 最新版本并更新
+pdmaas-patch update --check  # 只检查是否有新版本，不执行更新
 pdmaas-patch cleanup-legacy  # 清理旧版 pdmaas-theme 命令和配置资源
 pdmaas-patch uninstall       # 恢复并删除已安装的补丁资源
 pdmaas-patch version         # 查看补丁版本
@@ -67,10 +69,13 @@ pdmaas-patch --version       # 查看补丁版本
 公共选项：
 
 ```bash
---app-dir DIR   指定 PDMaas 安装目录（默认 /opt/PDMaas-Pro）
+--app-dir DIR   指定 PDMaas 安装目录（不指定时自动探测）
 --force         忽略版本检查、回滚保护或强制清理旧 asar 备份
 --dry-run       只读检查，不写入
+--check         仅检查更新（用于 update）
 ```
+
+未指定 `--app-dir` 时，会依次检查 `PDMAAS_APP_DIR`、PATH 中的 `pdmaas-pro`、`/opt/PDMaas-Pro`、`/usr/local/PDMaas-Pro`、`/opt/pdmaas-pro`、`~/.local/share/PDMaas-Pro`、`~/Applications/PDMaas-Pro`。
 
 ## 升级与回滚
 
@@ -80,9 +85,9 @@ pdmaas-patch --version       # 查看补丁版本
 - 需要写入 `/opt/PDMaas-Pro` 时，补丁先在用户临时目录生成，`sudo` 只用于最终文件替换，不会以 root 身份执行用户目录中的脚本。
 - `pdmaas-patch restore` 只有在 `app.asar` 仍与安装记录一致时才会执行，避免 PDMaas 升级后误覆盖新版本。
 - 旧版 `pdmaas-theme` 补丁和旧状态文件可以自动检测并迁移为 `pdmaas-patch`。
-- 安装/更新前会备份已有资源到 `~/.config/pdmaas-patch/backups/assets-<时间戳>/`。
+- 安装/更新前，如果资源有变化会备份到 `~/.config/pdmaas-patch/backups/assets-<时间戳>/`，默认保留最近 5 份（可用 `PDMAAS_PATCH_KEEP_BACKUPS` 调整）。
 - 旧版 `pdmaas-theme` 命令和旧主题文件可用 `pdmaas-patch cleanup-legacy` 清理；清理不会删除 PDMaas 用户数据目录下的其他内容。
-- PDMaas 升级后可在启动前运行 `pdmaas-patch check` 判断是否还兼容，再执行 `pdmaas-patch apply`。
+- PDMaas 升级后，`status/check` 会通过历史安装记录检测到补丁失效并提示重新 `apply`；也可在启动前运行 `pdmaas-patch doctor` 做完整诊断。
 - GitHub tag `v*` 会触发自动化工作流生成 `pdmaas-patch-<version>.tar.gz`、`.sha256` 和 `install.sh.sha256` 发布到 Release。
 
 ## 目录结构

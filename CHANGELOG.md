@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.0] - 2026-12-23
+
+### Added
+
+- 自动探测 PDMaas 安装目录，未指定 `--app-dir` 时按常见路径查找
+- `pdmaas-patch doctor`：环境、资源、旧版残留、备份和补丁状态诊断
+- `pdmaas-patch update --check`：只检查新版本，不执行更新
+- `status`/`check` 通过历史安装记录检测 PDMaas 升级导致的补丁失效
+- `update` 升级时优先使用对应 release tag，获得 Release 校验能力
+
+### Changed
+
+- 资源备份只在内容确实变化时生成，并默认仅保留最近 5 份（`PDMAAS_PATCH_KEEP_BACKUPS` 可调）
+
 ## [1.2.0] - 2026-12-23
 
 ### Added

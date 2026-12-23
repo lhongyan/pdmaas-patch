@@ -247,6 +247,30 @@ class AsarPatchTest(unittest.TestCase):
         self.assertEqual(inspect(app1 / "resources" / "app.asar")["state"], "clean")
         self.assertEqual(inspect(app2 / "resources" / "app.asar")["state"], "patched")
 
+    def test_cli_detects_pdmaas_upgrade(self):
+        config = self.tmp / "config"
+        (config / "lib").mkdir(parents=True)
+        (config / "assets").mkdir(parents=True)
+        shutil.copy2(LIB, config / "lib" / "asar_patch.py")
+        shutil.copy2(ROOT / "versions.json", config / "versions.json")
+        for name in ("theme.css", "theme.js", "preload.js", "layout-engine.js", "layout-button.js", "sql-button.js"):
+            (config / "assets" / name).write_text("", encoding="utf-8")
+        app = self.tmp / "app"
+        (app / "resources").mkdir(parents=True)
+        asar = app / "resources" / "app.asar"
+        build_asar(asar)
+        env = dict(os.environ, PDMAAS_PATCH_HOME=str(config))
+        result = subprocess.run(["bash", str(BIN), "apply", "--app-dir", str(app)], capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Simulate PDMaas update replacing app.asar with an unpatched archive.
+        build_asar(asar)
+        result = subprocess.run(["bash", str(BIN), "status", "--app-dir", str(app)], capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("可能已升级", result.stdout)
+        result = subprocess.run(["bash", str(BIN), "check", "--app-dir", str(app)], capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("历史安装记录", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
