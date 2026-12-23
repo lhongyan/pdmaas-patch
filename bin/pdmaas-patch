@@ -597,24 +597,44 @@ cmd_update() {
     echo "错误: 需要 curl 才能检查更新" >&2
     exit 1
   fi
-  local current latest version_json tmp_script
+  local current latest version_json tmp_script source_ref
   current="$(cmd_version)"
+  latest=""
+  source_ref="main"
   version_json=""
-  for url in \
-    "https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/versions.json" \
-    "https://cdn.jsdelivr.net/gh/lhongyan/pdmaas-patch@main/versions.json"; do
-    if version_json="$(curl -fsSL --connect-timeout 8 --max-time 20 "$url")"; then
-      break
-    fi
-    version_json=""
-  done
-  if [ -z "$version_json" ]; then
-    echo "错误: 获取最新版本信息失败" >&2
-    exit 1
+  if version_json="$(curl -fsSL --connect-timeout 8 --max-time 20 https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/versions.json)"; then
+    latest="$(printf '%s' "$version_json" | "$PYTHON" -c 'import json,sys; print(json.load(sys.stdin).get("version", ""))' 2>/dev/null || true)"
   fi
-  latest="$(printf '%s' "$version_json" | "$PYTHON" -c 'import json,sys; print(json.load(sys.stdin).get("version", ""))' 2>/dev/null || true)"
   if [ -z "$latest" ]; then
-    echo "错误: 无法解析最新版本信息" >&2
+    local jsdelivr_meta
+    if jsdelivr_meta="$(curl -fsSL --connect-timeout 8 --max-time 20 https://data.jsdelivr.com/v1/packages/gh/lhongyan/pdmaas-patch)"; then
+      latest="$(printf '%s' "$jsdelivr_meta" | "$PYTHON" -c '
+import json, re, sys
+data = json.load(sys.stdin)
+def parse(value):
+    parts = []
+    for item in re.split(r"[.+-]", str(value).strip().lstrip("v")):
+        match = re.match(r"\d+", item)
+        parts.append(int(match.group(0)) if match else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts)
+versions = []
+for item in data.get("versions", []):
+    value = str(item.get("version", "")).lstrip("v")
+    if re.match(r"^\d+(\.\d+){1,2}$", value):
+        versions.append(value)
+if not versions:
+    sys.exit(1)
+print(max(versions, key=parse))
+' 2>/dev/null || true)"
+      if [ -n "$latest" ]; then
+        source_ref="v$latest"
+      fi
+    fi
+  fi
+  if [ -z "$latest" ]; then
+    echo "错误: 获取最新版本信息失败" >&2
     exit 1
   fi
   echo "当前版本: $current"
@@ -660,6 +680,7 @@ PY
   local script_ok=0
   for url in \
     "https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh" \
+    "https://cdn.jsdelivr.net/gh/lhongyan/pdmaas-patch@${source_ref}/install.sh" \
     "https://cdn.jsdelivr.net/gh/lhongyan/pdmaas-patch@main/install.sh"; do
     if curl -fsSL --connect-timeout 10 --max-time 30 "$url" -o "$tmp_script"; then
       script_ok=1

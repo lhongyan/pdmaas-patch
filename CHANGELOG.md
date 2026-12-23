@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.2] - 2026-12-23
+
+### Fixed
+
+- `update` 在 jsDelivr `@main` 缓存滞后时，改用 jsDelivr package 元数据计算最新版本并拉取对应 tag 的安装脚本
+
 ## [1.3.1] - 2026-12-23
 
 ### Fixed
