@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.20.2] - 2026-12-23
+
+### Fixed
+
+- 清理旧 `v1.21.x` 试验残留的边连接器引用：补丁为历史 `pdmaasElkCurve` 连接器注册指向 `normal` 的兼容别名（避免加载旧 `.pdma` 时报 `Connector with name 'pdmaasElkCurve' does not exist`），并在画布挂载时自动将残留 `pdmaasElkCurve` 连线改回 `normal`（单次批量、可撤销、幂等）；用户保存一次项目后文件中旧标记即被永久清除
+
 ## [1.20.1] - 2026-12-23
 
 ### Reverted

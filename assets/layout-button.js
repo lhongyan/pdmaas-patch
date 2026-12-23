@@ -190,10 +190,32 @@
     return pointPath(pts);
   }
 
+  const LEGACY_ELK_CONNECTOR = 'pdmaasElkCurve';
+  const LEGACY_ELK_FLAG = '__pdmaasLegacyElkConnectorPatched';
+
   function ensureNormalConnector(graph) {
     if (!graph) return;
     const Ctor = graph.constructor;
     if (!Ctor || typeof Ctor.registerConnector !== 'function') return;
+    if (!Ctor[LEGACY_ELK_FLAG]) {
+      Ctor.registerConnector(LEGACY_ELK_CONNECTOR, normalConnector, true);
+      Ctor[LEGACY_ELK_FLAG] = true;
+    }
+    try {
+      const legacy = (graph.getEdges ? graph.getEdges() : []).filter(e => {
+        const c = e && typeof e.getConnector === 'function' ? e.getConnector() : null;
+        const name = c && typeof c === 'object' ? c.name : c;
+        return name === LEGACY_ELK_CONNECTOR && typeof e.setConnector === 'function';
+      });
+      if (legacy.length && typeof graph.batchUpdate === 'function') {
+        graph.batchUpdate('pdmaas-legacy-connector-cleanup', () => {
+          for (const e of legacy) e.setConnector('normal');
+        });
+      } else if (legacy.length) {
+        for (const e of legacy) e.setConnector('normal');
+      }
+      if (legacy.length) invalidateLegacyCache(graph);
+    } catch (error) {}
     if (!Ctor[NORMAL_PATCH_FLAG]) {
       Ctor.registerConnector('normal', normalConnector, true);
       Ctor[NORMAL_PATCH_FLAG] = true;
@@ -626,5 +648,5 @@
     mount();
   }
 
-  return { install, apply, snapshot, buildWorkerSource, startAsyncBeautify, canvasToken };
+  return { install, apply, snapshot, buildWorkerSource, startAsyncBeautify, canvasToken, ensureNormalConnector };
 });

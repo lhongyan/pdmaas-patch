@@ -202,4 +202,33 @@ function makeCase(n, m) {
   }
 
   console.log('layout-async tests passed');
+
+  // Legacy ELK connector cleanup compatibility
+  {
+    const Ctor = function FakeGraphForLegacy() {};
+    Ctor.registry = {};
+    Ctor.registerConnector = (name, fn) => { Ctor.registry[name] = fn; };
+    let edgeConn = { name: 'pdmaasElkCurve', args: { d: 'M 0 0 C 1 1 2 2 3 3' } };
+    const edge = {
+      getConnector: () => edgeConn,
+      setConnector: (name, args) => { edgeConn = args === undefined ? { name } : { name, args }; },
+      getSource: () => ({ cell: 'n1', port: 'a_out' }), getTarget: () => ({ cell: 'n2', port: 'b_in' }),
+      getVertices: () => [{ x: 10, y: 0 }, { x: 20, y: 0 }]
+    };
+    const n1 = { id: 'n1', position: () => ({ x: 0, y: 0 }), size: () => ({ width: 50, height: 40 }) };
+    const n2 = { id: 'n2', position: () => ({ x: 100, y: 0 }), size: () => ({ width: 50, height: 40 }) };
+    const fgLegacy = new Ctor();
+    fgLegacy.getEdges = () => [edge];
+    fgLegacy.getCellById = id => (id === 'n1' ? n1 : n2);
+    fgLegacy.findViewByCell = () => null;
+    fgLegacy.batchUpdate = (label, fn) => { fgLegacy.batches = (fgLegacy.batches || 0) + 1; fn(); };
+    layoutButton.ensureNormalConnector(fgLegacy);
+    assert.ok(typeof Ctor.registry.pdmaasElkCurve === 'function', 'legacy connector alias registered');
+    assert.strictEqual(edgeConn.name, 'normal', 'legacy edge converted to normal');
+    assert.strictEqual(edgeConn.args, undefined, 'legacy connector args cleared');
+    assert.strictEqual(fgLegacy.batches, 1, 'cleanup in single batch');
+    layoutButton.ensureNormalConnector(fgLegacy);
+    assert.strictEqual(fgLegacy.batches, 1, 'idempotent second call does not batch again');
+  }
+
 })().catch(err => { console.error(err); process.exit(1); });
