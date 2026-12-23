@@ -254,6 +254,69 @@ class AsarPatchTest(unittest.TestCase):
         self.assertEqual(inspect(app1 / "resources" / "app.asar")["state"], "clean")
         self.assertEqual(inspect(app2 / "resources" / "app.asar")["state"], "patched")
 
+    def test_restore_pauses_launch_auto_apply_and_uninstall_cleans_launcher(self):
+        config = self.tmp / "config"
+        (config / "lib").mkdir(parents=True)
+        (config / "assets").mkdir(parents=True)
+        shutil.copy2(LIB, config / "lib" / "asar_patch.py")
+        shutil.copy2(ROOT / "versions.json", config / "versions.json")
+        for name in ("theme.css", "theme.js", "preload.js", "layout-engine.js", "layout-button.js", "sql-button.js"):
+            (config / "assets" / name).write_text("", encoding="utf-8")
+
+        home = self.tmp / "home"
+        (home / ".local" / "bin").mkdir(parents=True)
+        installed_bin = home / ".local" / "bin" / "pdmaas-patch"
+        installed_bin.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+        installed_bin.chmod(0o755)
+
+        app = self.tmp / "app"
+        (app / "resources").mkdir(parents=True)
+        asar = app / "resources" / "app.asar"
+        build_asar(asar)
+        app_bin = app / "pdmaas-pro"
+        app_bin.write_text("#!/usr/bin/env bash\necho LAUNCHED\n", encoding="utf-8")
+        app_bin.chmod(0o755)
+
+        env = dict(
+            os.environ,
+            HOME=str(home),
+            PDMAAS_PATCH_HOME=str(config),
+            PDMAAS_PATCH_BIN=str(installed_bin),
+        )
+
+        def run_cli(*args):
+            return subprocess.run(
+                ["bash", str(BIN), *args, "--app-dir", str(app)],
+                capture_output=True, text=True, env=env,
+            )
+
+        result = run_cli("install-launcher", "--desktop")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = run_cli("apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = run_cli("restore")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((config / "auto-apply-disabled").exists())
+        self.assertEqual(inspect(asar)["state"], "clean")
+
+        result = run_cli("launch")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("已暂停", result.stdout)
+        self.assertIn("LAUNCHED", result.stdout)
+        self.assertEqual(inspect(asar)["state"], "clean")
+
+        result = run_cli("apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((config / "auto-apply-disabled").exists())
+
+        result = run_cli("uninstall")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((config).exists())
+        self.assertFalse(installed_bin.exists())
+        self.assertFalse((home / ".local" / "share" / "applications" / "pdmaas-patch.desktop").exists())
+        self.assertFalse((home / "Desktop" / "PDMaas.desktop").exists())
+        self.assertEqual(inspect(asar)["state"], "clean")
+
     def test_launcher_install_replaces_and_restores(self):
         home = self.tmp / "home"
         apps = home / ".local" / "share" / "applications"

@@ -156,6 +156,7 @@ STATE_FILE="$INSTANCE_DIR/state.json"
 ORIGINAL_MAIN="$INSTANCE_DIR/original-main.js"
 LEGACY_STATE_FILE="$CONFIG_DIR/state.json"
 LEGACY_ORIGINAL_MAIN="$CONFIG_DIR/backup/original-main.js"
+AUTO_APPLY_DISABLED_FILE="$CONFIG_DIR/auto-apply-disabled"
 
 cleanup_tmp() {
   if [ -n "$TMP_ASAR" ]; then
@@ -298,6 +299,9 @@ cmd_status() {
   echo "实例标识: $APP_KEY"
   if [ -f "$STATE_FILE" ] && [ "$ASAR_STATE" = "clean" ]; then
     echo "升级检测: PDMaas 可能已升级，原补丁已失效"
+  fi
+  if [ -f "$AUTO_APPLY_DISABLED_FILE" ]; then
+    echo "提示: launch 自动应用补丁当前已暂停（上次执行了 restore）"
   fi
   case "$ASAR_STATE" in
     patched)
@@ -544,6 +548,7 @@ PY
   if [ "$ASAR_STATE" = "patched" ]; then
     eval "$("$PYTHON" "$LIB" check-patch --asar "$ASAR")"
     if [ "$PATCH_CURRENT" = "1" ]; then
+      rm -f "$AUTO_APPLY_DISABLED_FILE"
       echo "已安装 pdmaas-patch（PDMaas $APP_VERSION），无需重复应用。"
       return 0
     fi
@@ -592,6 +597,7 @@ with open(state_path, 'w', encoding='utf-8') as f:
     json.dump(data, f, ensure_ascii=False, indent=2)
     f.write('\n')
 PY
+  rm -f "$AUTO_APPLY_DISABLED_FILE"
   echo "完成。重启 PDMaas 后生效。"
 }
 
@@ -642,7 +648,9 @@ PY
     echo "警告: 恢复后仍检测到补丁标记（$ASAR_STATE）" >&2
     exit 1
   fi
+  printf '1\n' > "$AUTO_APPLY_DISABLED_FILE"
   echo "已恢复原始 app.asar，重启 PDMaas 后生效。"
+  echo "提示: launch 的自动应用补丁已暂停；再次运行 pdmaas-patch apply 会恢复自动检查。"
 }
 
 cmd_update() {
@@ -854,6 +862,10 @@ cmd_launch() {
         need_apply=1
         ;;
     esac
+    if [ "$need_apply" = "1" ] && [ -f "$AUTO_APPLY_DISABLED_FILE" ]; then
+      echo ">> launch 自动应用补丁已暂停（上次执行了 restore），直接启动 PDMaas"
+      need_apply=0
+    fi
     if [ "$need_apply" = "1" ]; then
       echo ">> 检测到补丁未安装或已失效，启动前自动应用"
       if ! ( cmd_apply ); then
@@ -1060,6 +1072,7 @@ cmd_uninstall() {
         ;;
     esac
   fi
+  cmd_uninstall_launcher
   rm -f "$HOME/.local/bin/pdmaas-patch" 2>/dev/null || true
   rm -rf "$CONFIG_DIR"
   echo "已卸载 pdmaas-patch。"

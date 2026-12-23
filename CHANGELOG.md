@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.1] - 2026-12-23
+
+### Fixed
+
+- 修复执行 `restore` 后，桌面入口经 `pdmaas-patch launch` 启动会立刻重新应用补丁的问题：`restore` 现在会写入暂停标记，`launch` 不再自动打补丁；再次执行 `apply` 会恢复自动检查
+- 修复 `uninstall` 遗留由 `install-launcher` 创建的桌面/菜单启动项及 `pdmaas-patch` 引用的问题，卸载时会先还原被替换的启动项并清理自建启动项
+- 增加对应回归测试
+
 ## [1.10.0] - 2026-12-23
 
 ### Added

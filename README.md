@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.10.0
+  | bash -s -- --ref v1.10.1
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -77,7 +77,9 @@ pdmaas-patch launch -- --inspect   # 透传启动参数给 PDMaas
 pdmaas-patch install-launcher --desktop --replace-existing
 ```
 
-`--replace-existing` 只会处理用户目录下 `Exec` 指向 `pdmaas-pro` 的 `.desktop` 文件，替换前会备份为 `.pdmaas-patch.bak`；`uninstall-launcher` 会删除新建启动项并还原这些备份。
+`--replace-existing` 只会处理用户目录下 `Exec` 指向 `pdmaas-pro` 的 `.desktop` 文件，替换前会备份为 `.pdmaas-patch.bak`；`uninstall-launcher` 和 `uninstall` 都会删除新建启动项并还原这些备份。
+
+如果执行了 `pdmaas-patch restore` 但启动项仍指向 `pdmaas-patch launch`，`launch` 会暂停自动打补丁（不会把已恢复的补丁重新打回去）；下次手动执行 `pdmaas-patch apply` 后恢复自动检查。
 
 ## 功能
 
