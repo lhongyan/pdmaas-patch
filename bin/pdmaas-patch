@@ -33,6 +33,7 @@ usage() {
   apply           安装/更新补丁到 app.asar
   check           只读预检：版本、锚点、补丁状态和资源
   doctor          环境与补丁完整诊断
+  launch          启动前自动检查并应用补丁，然后启动 PDMaas
   restore         恢复 app.asar 中的原始 main.js
   status          查看补丁和备份状态
   update          检查 GitHub 最新版本并更新补丁
@@ -419,6 +420,37 @@ cmd_doctor() {
     missing=1
   fi
   echo
+  echo "== 脚本语法 =="
+  if command -v node >/dev/null 2>&1; then
+    for file in "$ASSETS"/*.js; do
+      [ -f "$file" ] || continue
+      if node --check "$file" >/dev/null 2>&1; then
+        echo "  ok: $(basename "$file")"
+      else
+        echo "  语法错误: $(basename "$file")"
+        missing=1
+      fi
+    done
+  else
+    echo "  跳过: 未安装 node"
+  fi
+  echo
+  echo "== 运行状态 =="
+  local main_pid proc_ts asar_ts
+  main_pid="$(ps -eo pid,args | awk -v app="$APP_DIR/pdmaas-pro" '$2 == app {print $1; exit}')"
+  if [ -n "$main_pid" ]; then
+    proc_ts="$(stat -c '%Y' "/proc/$main_pid" 2>/dev/null || echo 0)"
+    asar_ts="$(stat -c '%Y' "$ASAR" 2>/dev/null || echo 0)"
+    echo "  PDMaas 进程: $main_pid"
+    if [ "$proc_ts" -gt 0 ] && [ "$asar_ts" -gt "$proc_ts" ]; then
+      echo "  提示: 当前进程启动时间早于 app.asar 修改时间，建议重启 PDMaas 加载最新补丁"
+    else
+      echo "  启动时间: 晚于最近一次 app.asar 修改"
+    fi
+  else
+    echo "  PDMaas 进程: 未运行"
+  fi
+  echo
   echo "== 旧版残留 =="
   local legacy_any=0
   if [ -f "$HOME/.local/bin/pdmaas-theme" ]; then
@@ -678,10 +710,14 @@ PY
   echo ">> 下载并执行更新"
   tmp_script="$(mktemp "${TMPDIR:-/tmp}/pdmaas-patch-install.XXXXXX.sh")"
   local script_ok=0
-  for url in \
-    "https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh" \
-    "https://cdn.jsdelivr.net/gh/lhongyan/pdmaas-patch@${source_ref}/install.sh" \
-    "https://cdn.jsdelivr.net/gh/lhongyan/pdmaas-patch@main/install.sh"; do
+  local script_urls=()
+  if [ "$source_ref" != "main" ]; then
+    script_urls+=("https://raw.githubusercontent.com/lhongyan/pdmaas-patch/${source_ref}/install.sh")
+    script_urls+=("https://cdn.jsdelivr.net/gh/lhongyan/pdmaas-patch@${source_ref}/install.sh")
+  fi
+  script_urls+=("https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh")
+  script_urls+=("https://cdn.jsdelivr.net/gh/lhongyan/pdmaas-patch@main/install.sh")
+  for url in "${script_urls[@]}"; do
     if curl -fsSL --connect-timeout 10 --max-time 30 "$url" -o "$tmp_script"; then
       script_ok=1
       break
@@ -691,6 +727,25 @@ PY
     rm -f "$tmp_script"
     echo "错误: 下载安装脚本失败" >&2
     exit 1
+  fi
+  if [ "$source_ref" != "main" ]; then
+    local tmp_sum checksum_url expected actual
+    tmp_sum="$(mktemp "${TMPDIR:-/tmp}/pdmaas-patch-sum.XXXXXX")"
+    checksum_url="https://github.com/lhongyan/pdmaas-patch/releases/download/${source_ref}/install.sh.sha256"
+    if curl -fsSL --connect-timeout 6 --max-time 20 "$checksum_url" -o "$tmp_sum"; then
+      expected="$(awk '{print $1}' "$tmp_sum")"
+      actual="$(sha256sum "$tmp_script" | awk '{print $1}')"
+      rm -f "$tmp_sum"
+      if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
+        rm -f "$tmp_script"
+        echo "错误: install.sh SHA256 校验失败" >&2
+        exit 1
+      fi
+      echo ">> install.sh SHA256 校验通过"
+    else
+      rm -f "$tmp_sum"
+      echo ">> 提示: 未能获取 install.sh.sha256，跳过安装脚本校验" >&2
+    fi
   fi
   local update_ref="main"
   if [[ "$latest" =~ ^[0-9] ]]; then
@@ -746,6 +801,46 @@ cmd_cleanup_legacy() {
   fi
 }
 
+cmd_launch() {
+  local bin="$APP_DIR/pdmaas-pro"
+  if [ ! -x "$bin" ]; then
+    bin="$(command -v pdmaas-pro || true)"
+  fi
+  if [ -z "$bin" ] || [ ! -x "$bin" ]; then
+    echo "错误: 找不到 PDMaas 可执行文件（app 目录: $APP_DIR）" >&2
+    exit 1
+  fi
+  if [ "$DRY_RUN" = "1" ]; then
+    echo "[dry-run] 将启动 $bin"
+    return 0
+  fi
+  if [ -f "$ASAR" ] && [ -n "$PYTHON" ] && [ -x "$PYTHON" ] && [ -f "$LIB" ]; then
+    require_runtime
+    inspect_asar
+    local need_apply=0
+    case "$ASAR_STATE" in
+      patched)
+        eval "$("$PYTHON" "$LIB" check-patch --asar "$ASAR")"
+        if [ "$PATCH_CURRENT" != "1" ]; then
+          need_apply=1
+        fi
+        ;;
+      clean|legacy|mixed)
+        need_apply=1
+        ;;
+    esac
+    if [ "$need_apply" = "1" ]; then
+      echo ">> 检测到补丁未安装或已失效，启动前自动应用"
+      if ! ( cmd_apply ); then
+        echo ">> 警告: 自动应用补丁失败，将直接启动 PDMaas" >&2
+      fi
+    fi
+  else
+    echo ">> 警告: 补丁环境不完整，跳过启动前自检" >&2
+  fi
+  exec "$bin"
+}
+
 cmd_uninstall() {
   if [ -n "$PYTHON" ] && [ -x "$PYTHON" ] && [ -f "$LIB" ] && [ -f "$ASAR" ]; then
     migrate_legacy_state
@@ -768,6 +863,7 @@ case "$COMMAND" in
   apply)          cmd_apply ;;
   check)          cmd_check ;;
   doctor)         cmd_doctor ;;
+  launch)         cmd_launch ;;
   restore)        cmd_restore ;;
   status)         cmd_status ;;
   update)         cmd_update ;;

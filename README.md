@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.3.2
+  | bash -s -- --ref v1.4.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -45,6 +45,27 @@ curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.
 ```bash
 bash install.sh --app-dir /path/to/PDMaas-Pro
 ```
+
+### 离线 / 自定义镜像
+
+```bash
+# 从本地仓库目录安装
+bash install.sh --source /path/to/pdmaas-patch
+
+# 从本地补丁包安装（可选 --checksum）
+bash install.sh --archive pdmaas-patch-1.4.0.tar.gz --checksum <sha256>
+
+# 从自定义下载地址安装（也支持环境变量 PDMAAS_PATCH_URL）
+bash install.sh --url https://mirror.example/pdmaas-patch-1.4.0.tar.gz --checksum <sha256>
+```
+
+### 启动前自动检查
+
+```bash
+pdmaas-patch launch
+```
+
+如果检测到补丁未安装、内容过期或 PDMaas 升级导致失效，会先尝试自动应用补丁，再启动 PDMaas；自动应用失败时会给出警告并继续启动。
 
 ## 功能
 
@@ -60,7 +81,8 @@ bash install.sh --app-dir /path/to/PDMaas-Pro
 ```bash
 pdmaas-patch status          # 查看补丁状态、PDMaas 版本和备份
 pdmaas-patch check           # 只读预检：版本、锚点、资源、补丁状态
-pdmaas-patch doctor          # 环境、资源、旧版残留和备份完整诊断
+pdmaas-patch doctor          # 环境、资源、语法、运行状态和旧版残留诊断
+pdmaas-patch launch          # 启动前自动检查/补丁，然后启动 PDMaas
 pdmaas-patch apply           # 应用补丁（已安装时不会重复修改）
 pdmaas-patch apply --dry-run # 等价于 check，不写入
 pdmaas-patch restore         # 恢复原始 main.js
@@ -80,6 +102,8 @@ pdmaas-patch --version       # 查看补丁版本
 --dry-run       只读检查，不写入
 --check         仅检查更新（用于 update）
 ```
+
+`update` 会优先获取对应 tag 的安装脚本，并尝试使用 Release 的 `install.sh.sha256` 校验；Raw GitHub 不可用时自动回退 jsDelivr。
 
 未指定 `--app-dir` 时，会依次检查 `PDMAAS_APP_DIR`、PATH 中的 `pdmaas-pro`、`/opt/PDMaas-Pro`、`/usr/local/PDMaas-Pro`、`/opt/pdmaas-pro`、`~/.local/share/PDMaas-Pro`、`~/Applications/PDMaas-Pro`。
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.0] - 2026-12-23
+
+### Added
+
+- `pdmaas-patch launch`：启动前自动检查，必要时自动应用补丁，再启动 PDMaas
+- `install.sh` 支持 `--source DIR`、`--archive FILE`、`--url URL` 和 `PDMAAS_PATCH_URL`，支持离线/自定义镜像安装
+- `doctor` 增加资源 JS 语法检查、运行中的 PDMaas 进程检查，以及“进程早于 app.asar 修改”的重启提示
+- `update` 下载安装脚本时尝试获取 Release 的 `install.sh.sha256` 并校验，优先使用对应 tag 的脚本
+
+### Fixed
+
+- 整理安装脚本离线/在线分支，避免离线安装时重复解压
+
 ## [1.3.2] - 2026-12-23
 
 ### Fixed

@@ -7,6 +7,9 @@ set -euo pipefail
 REPO="lhongyan/pdmaas-patch"
 REF="${PDMAAS_PATCH_REF:-main}"
 CHECKSUM=""
+SOURCE_DIR=""
+ARCHIVE_FILE=""
+ARCHIVE_URL="${PDMAAS_PATCH_URL:-}"
 APP_ARGS=()
 FORCE_ARGS=()
 UNINSTALL=0
@@ -18,8 +21,11 @@ usage() {
 选项:
   --app-dir DIR       指定 PDMaas 安装目录（默认 /opt/PDMaas-Pro）
   --force             忽略补丁版本兼容性检查
-  --ref REF           指定下载的分支或 tag（默认 main，例如 v1.1.0）
+  --ref REF           指定下载的分支或 tag（默认 main，例如 v1.4.0）
   --checksum SHA256   校验下载的压缩包 SHA256
+  --source DIR        从本地仓库目录安装（离线/开发模式）
+  --archive FILE      从本地 tar.gz 补丁包安装（离线）
+  --url URL           从指定压缩包地址下载（离线镜像/自定义镜像）
   --uninstall         卸载已安装的 pdmaas-patch
   -h, --help          显示帮助
 EOF
@@ -60,6 +66,33 @@ while [ $# -gt 0 ]; do
       ;;
     --checksum=*)
       CHECKSUM="${1#*=}"
+      shift
+      ;;
+    --source)
+      [ $# -ge 2 ] || { echo "错误: --source 缺少参数" >&2; exit 1; }
+      SOURCE_DIR="$2"
+      shift 2
+      ;;
+    --source=*)
+      SOURCE_DIR="${1#*=}"
+      shift
+      ;;
+    --archive)
+      [ $# -ge 2 ] || { echo "错误: --archive 缺少参数" >&2; exit 1; }
+      ARCHIVE_FILE="$2"
+      shift 2
+      ;;
+    --archive=*)
+      ARCHIVE_FILE="${1#*=}"
+      shift
+      ;;
+    --url)
+      [ $# -ge 2 ] || { echo "错误: --url 缺少参数" >&2; exit 1; }
+      ARCHIVE_URL="$2"
+      shift 2
+      ;;
+    --url=*)
+      ARCHIVE_URL="${1#*=}"
       shift
       ;;
     -h|--help)
@@ -114,10 +147,45 @@ if [ -n "$SCRIPT_PATH" ] && [ -f "$SCRIPT_PATH" ]; then
   fi
 fi
 
+if [ -n "$SOURCE_DIR" ]; then
+  if [ ! -f "$SOURCE_DIR/assets/theme.css" ] || [ ! -f "$SOURCE_DIR/bin/pdmaas-patch" ] || [ ! -f "$SOURCE_DIR/lib/asar_patch.py" ]; then
+    echo "错误: --source 目录不完整: $SOURCE_DIR" >&2
+    exit 1
+  fi
+  SRC="$(cd "$SOURCE_DIR" && pwd)"
+fi
+
 if [ -z "$SRC" ]; then
   TMP_DIR="$(mktemp -d)"
   ARCHIVE=""
-  if [[ "$REF" =~ ^v[0-9] ]]; then
+  if [ -n "$ARCHIVE_FILE" ] || [ -n "$ARCHIVE_URL" ]; then
+    if [ -n "$ARCHIVE_FILE" ]; then
+      if [ ! -f "$ARCHIVE_FILE" ]; then
+        echo "错误: 找不到离线补丁包: $ARCHIVE_FILE" >&2
+        exit 1
+      fi
+      ARCHIVE="$ARCHIVE_FILE"
+    else
+      ARCHIVE="$TMP_DIR/pdmaas-patch-download.tar.gz"
+      echo ">> 从指定地址下载补丁包"
+      if ! curl -fsSL --connect-timeout 15 --max-time 600 --retry 2 --retry-delay 1 "$ARCHIVE_URL" -o "$ARCHIVE"; then
+        echo "错误: 下载补丁包失败: $ARCHIVE_URL" >&2
+        exit 1
+      fi
+    fi
+    if [ -n "$CHECKSUM" ]; then
+      verify_checksum "$ARCHIVE" "$CHECKSUM"
+    else
+      echo ">> 提示: 使用本地/指定地址补丁包，未做校验和验证" >&2
+    fi
+    tar -xzf "$ARCHIVE" -C "$TMP_DIR"
+    SRC="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+    if [ -z "$SRC" ] || [ ! -f "$SRC/assets/theme.css" ]; then
+      echo "错误: 补丁包内容不完整" >&2
+      exit 1
+    fi
+  fi
+  if [ -z "$SRC" ] && [[ "$REF" =~ ^v[0-9] ]]; then
     ASSET="pdmaas-patch-${REF#v}.tar.gz"
     RELEASE_URL="https://github.com/$REPO/releases/download/$REF/$ASSET"
     if curl -fsSL --connect-timeout 8 --max-time 30 "$RELEASE_URL" -o "$TMP_DIR/$ASSET"; then
@@ -136,22 +204,24 @@ if [ -z "$SRC" ]; then
       echo ">> Release 附件下载失败，回退到 GitHub 源码归档" >&2
     fi
   fi
-  if [ -z "$ARCHIVE" ]; then
-    ARCHIVE="$TMP_DIR/pdmaas-patch-${REF}.tar.gz"
-    URL="https://codeload.github.com/$REPO/tar.gz/${REF}"
-    echo ">> 下载 pdmaas-patch ($REF)"
-    curl -fsSL --connect-timeout 15 --max-time 300 --retry 2 --retry-delay 1 "$URL" -o "$ARCHIVE"
-    if [ -n "$CHECKSUM" ]; then
-      verify_checksum "$ARCHIVE" "$CHECKSUM"
-    else
-      echo ">> 提示: 当前使用 $REF 源码归档，未做校验和验证；可指定 --checksum 或使用可访问的 Release 附件" >&2
+  if [ -z "$SRC" ]; then
+    if [ -z "$ARCHIVE" ]; then
+      ARCHIVE="$TMP_DIR/pdmaas-patch-${REF}.tar.gz"
+      URL="https://codeload.github.com/$REPO/tar.gz/${REF}"
+      echo ">> 下载 pdmaas-patch ($REF)"
+      curl -fsSL --connect-timeout 15 --max-time 300 --retry 2 --retry-delay 1 "$URL" -o "$ARCHIVE"
+      if [ -n "$CHECKSUM" ]; then
+        verify_checksum "$ARCHIVE" "$CHECKSUM"
+      else
+        echo ">> 提示: 当前使用 $REF 源码归档，未做校验和验证；可指定 --checksum 或使用可访问的 Release 附件" >&2
+      fi
     fi
-  fi
-  tar -xzf "$ARCHIVE" -C "$TMP_DIR"
-  SRC="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-  if [ -z "$SRC" ] || [ ! -f "$SRC/assets/theme.css" ]; then
-    echo "错误: 下载内容不完整" >&2
-    exit 1
+    tar -xzf "$ARCHIVE" -C "$TMP_DIR"
+    SRC="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+    if [ -z "$SRC" ] || [ ! -f "$SRC/assets/theme.css" ]; then
+      echo "错误: 下载内容不完整" >&2
+      exit 1
+    fi
   fi
 fi
 
