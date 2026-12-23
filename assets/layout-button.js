@@ -227,17 +227,12 @@
     return node && node.hasPort && node.hasPort(want) ? want : null;
   }
 
-  function apply(graph,engine) {
-    if (!graph) throw Error('画布尚未就绪，请稍后重试');
-    const history = graph.getPlugin('history');
-    if (!history?.isEnabled()) throw Error('当前画布无法记录撤销，请在编辑模式下重试');
-    if (graph.isEdit === false) throw Error('请切换到画布编辑模式');
-    ensureNormalConnector(graph);
-    const plan=engine.arrange(snapshot(graph));
+  function writePlan(graph, plan) {
     graph.batchUpdate('pdmaas-beautify', () => {
       for (const n of plan.nodes) graph.getCellById(n.id).position(n.x,n.y);
-      for (const r of plan.routes) {
+      for (const r of plan.routes || []) {
         const edge=graph.getCellById(r.id);
+        if (!edge) continue;
         edge.setRouter('normal');
         edge.setConnector('normal');
         const src=edge.getSource(), tgt=edge.getTarget();
@@ -252,16 +247,232 @@
           const want=canonicalPort(node, tgt.port, 'in');
           if (want && want !== tgt.port) edge.setTarget({...tgt, port:want});
         }
-        edge.setVertices((r.polyline || r.points).slice());
+        edge.setVertices((r.polyline || r.points || []).slice());
       }
     });
     invalidateLegacyCache(graph);
     try { legacyBeautifiedGraph(graph); } catch (error) {}
+  }
+
+  function apply(graph,engine) {
+    if (!graph) throw Error('画布尚未就绪，请稍后重试');
+    const history = graph.getPlugin('history');
+    if (!history?.isEnabled()) throw Error('当前画布无法记录撤销，请在编辑模式下重试');
+    if (graph.isEdit === false) throw Error('请切换到画布编辑模式');
+    ensureNormalConnector(graph);
+    const plan=engine.arrange(snapshot(graph));
+    writePlan(graph, plan);
     if (graph.zoomToFit) graph.zoomToFit({padding:24,maxScale:1});
     return plan.metrics;
   }
 
-  function install(engine) {
+  function canvasToken(graph) {
+    const parts = [];
+    const nodes = graph.getNodes ? graph.getNodes() : [];
+    for (const n of nodes) {
+      const p = n.position ? n.position() : {x:0,y:0}, s = n.size ? n.size() : {width:0,height:0};
+      parts.push('n:' + n.id + ':' + p.x + ',' + p.y + ',' + s.width + ',' + s.height);
+    }
+    const edges = graph.getEdges ? graph.getEdges() : [];
+    for (const e of edges) {
+      const s = e.getSource ? e.getSource() : {}, t = e.getTarget ? e.getTarget() : {};
+      const v = e.getVertices ? e.getVertices() : [];
+      parts.push('e:' + e.id + ':' + (s.cell||'') + '@' + (s.port||'') + '>' + (t.cell||'') + '@' + (t.port||'') + ':' + JSON.stringify(v || []));
+    }
+    return parts.join(';');
+  }
+
+  function loadEngineSource() {
+    if (typeof require === 'function' && typeof __dirname !== 'undefined') {
+      const fs = require('fs'), path = require('path');
+      return fs.readFileSync(path.join(__dirname, 'layout-engine.js'), 'utf8');
+    }
+    throw Error('无法读取布局引擎源码');
+  }
+
+  function buildWorkerSource(engineSource) {
+    return String(engineSource) + '\n;self.onmessage = function (ev) {\n'
+      + '  var data = ev.data || {};\n'
+      + '  if (data.type !== "arrange") return;\n'
+      + '  var t0 = Date.now();\n'
+      + '  try {\n'
+      + '    var plan = globalThis.PDMAASLayout.arrange(data.input, {\n'
+      + '      timeBudgetMs: data.timeBudgetMs || 0,\n'
+      + '      onProgress: function (p) { self.postMessage({ type: "progress", progress: p }); }\n'
+      + '    });\n'
+      + '    self.postMessage({ type: "result", plan: plan, elapsedMs: Date.now() - t0 });\n'
+      + '  } catch (err) {\n'
+      + '    self.postMessage({ type: "error", code: (err && err.code) || "LAYOUT_ERROR", message: (err && err.message) || String(err), elapsedMs: Date.now() - t0 });\n'
+      + '  }\n'
+      + '};\n';
+  }
+
+  function makeTaskRunner(opts, engine, timeBudgetMs) {
+    const engineSourceOpt = opts.engineSource;
+    if (typeof opts.runTask === 'function') {
+      return { run: (input, onProgress) => Promise.resolve(opts.runTask(input, onProgress)), cleanup() {} };
+    }
+    let worker = null, blobUrl = null, usedFallback = false;
+    function run(input, onProgress) {
+      return new Promise((resolve, reject) => {
+        function fallback() {
+          if (usedFallback) return;
+          usedFallback = true;
+          cleanupWorker();
+          onProgress({ stage: 'candidates', ratio: 0, fallback: true });
+          setTimeout(() => {
+            try { resolve({ plan: engine.arrange(input, { timeBudgetMs, onProgress }), usedFallback: true }); }
+            catch (err) { reject(err); }
+          }, 0);
+        }
+        function cleanupWorker() {
+          if (worker) { try { worker.terminate(); } catch (e) {} worker = null; }
+          if (blobUrl && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+            try { URL.revokeObjectURL(blobUrl); } catch (e) {}
+            blobUrl = null;
+          }
+        }
+        try {
+          if (typeof opts.workerFactory === 'function') {
+            worker = opts.workerFactory();
+          } else {
+            const src = buildWorkerSource(engineSourceOpt || loadEngineSource());
+            const blob = new Blob([src], { type: 'application/javascript' });
+            blobUrl = URL.createObjectURL(blob);
+            worker = new Worker(blobUrl);
+          }
+        } catch (error) {
+          fallback();
+          return;
+        }
+        worker.onmessage = ev => {
+          const d = (ev && ev.data) || {};
+          if (d.type === 'progress') { if (d.progress) onProgress(d.progress); return; }
+          if (d.type === 'result') { const plan = d.plan; cleanupWorker(); resolve({ plan, elapsedMs: d.elapsedMs, usedFallback: false }); return; }
+          if (d.type === 'error') {
+            const err = new Error(d.message || '美化失败'); err.code = d.code || 'LAYOUT_ERROR'; err.elapsedMs = d.elapsedMs;
+            cleanupWorker(); reject(err);
+          }
+        };
+        worker.onerror = ev => {
+          if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+          if (!usedFallback) fallback();
+          else { const err = new Error((ev && ev.message) || '美化计算异常'); err.code = 'WORKER_ERROR'; reject(err); }
+        };
+        try { worker.postMessage({ type: 'arrange', input, timeBudgetMs }); }
+        catch (e) { fallback(); }
+      });
+    }
+    function cancelWorker() {
+      if (worker) { try { worker.terminate(); } catch (e) {} worker = null; }
+    }
+    return { run, cleanup: cancelWorker };
+  }
+
+  function startAsyncBeautify(graph, engine, opts) {
+    opts = opts || {};
+    if (!graph) throw Error('画布尚未就绪，请稍后重试');
+    const history = graph.getPlugin('history');
+    if (!history || !history.isEnabled()) throw Error('当前画布无法记录撤销，请在编辑模式下重试');
+    if (graph.isEdit === false) throw Error('请切换到画布编辑模式');
+    const timeBudgetMs = Number(opts.timeBudgetMs) > 0 ? Number(opts.timeBudgetMs) : 2000;
+    const hardTimeoutMs = Number(opts.hardTimeoutMs) > 0 ? Number(opts.hardTimeoutMs) : 5000;
+    const input = snapshot(graph);
+    const startToken = canvasToken(graph);
+    const runner = makeTaskRunner(opts, engine, timeBudgetMs);
+    let cancelFn = null;
+    const promise = new Promise((resolve, reject) => {
+      let settled = false, hardTimer = null;
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(hardTimer);
+        runner.cleanup();
+        fn(value);
+      };
+      cancelFn = () => {
+        const err = new Error('已取消美化'); err.code = 'CANCELLED';
+        finish(reject, err);
+      };
+      hardTimer = setTimeout(() => {
+        const err = new Error('美化超时（已达到硬性时间上限），已取消计算'); err.code = 'HARD_TIMEOUT';
+        finish(reject, err);
+      }, hardTimeoutMs);
+      const onProgress = p => { if (!settled && typeof opts.onProgress === 'function') opts.onProgress(p); };
+      runner.run(input, onProgress).then(outcome => {
+        if (settled) return;
+        const plan = outcome && outcome.plan ? outcome.plan : outcome;
+        if (canvasToken(graph) !== startToken) {
+          finish(resolve, { applied: false, discarded: true, reason: '计算期间画布已修改，结果未应用', elapsedMs: outcome && outcome.elapsedMs });
+          return;
+        }
+        try {
+          ensureNormalConnector(graph);
+          applyPlanSafe(graph, plan);
+        } catch (err) { finish(reject, err); return; }
+        finish(resolve, { applied: true, discarded: false, metrics: plan.metrics || {}, elapsedMs: (outcome && outcome.elapsedMs) || 0, usedFallback: !!(outcome && outcome.usedFallback) });
+      }, err => finish(reject, err));
+    });
+    return { promise, cancel: () => { if (cancelFn) cancelFn(); } };
+  }
+
+  function applyPlanSafe(graph, plan) {
+    if (!plan || !Array.isArray(plan.nodes)) throw Error('布局结果无效，已保留原布局');
+    writePlan(graph, plan);
+    const zoom = () => { try { if (graph.zoomToFit) graph.zoomToFit({padding:24,maxScale:1}); } catch (e) {} };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(zoom);
+    else setTimeout(zoom, 0);
+  }
+
+  const STAGE_PROGRESS = {
+    start: ['准备布局数据', 0, 2],
+    placement: ['排布优化搜索', 2, 28],
+    'direct-routes': ['排布连线初算', 28, 35],
+    detours: ['绕行路线计算', 35, 42],
+    candidates: ['候选布局筛选', 20, 56],
+    'local-search': ['局部交换优化', 56, 68],
+    tracks: ['走线轨道调整', 68, 80],
+    curves: ['曲线与走线验证', 80, 99],
+    'route-gen': ['生成候选走线', 80, 90],
+    measure: ['交叉与重合校验', 80, 96],
+    done: ['完成', 100, 100]
+  };
+
+  function createProgressPanel(relation, onCancel) {
+    const el=document.createElement('div');
+    el.className='pdmaas-beautify-progress';
+    el.setAttribute('role','status');
+    el.setAttribute('aria-live','polite');
+    el.hidden=true;
+    el.addEventListener('mousedown', e => e.stopPropagation());
+    el.addEventListener('click', e => e.stopPropagation());
+    const top=document.createElement('div');
+    top.className='pdmaas-beautify-progress-top';
+    const stageEl=document.createElement('span');
+    stageEl.className='pdmaas-beautify-progress-stage';
+    stageEl.textContent='美化计算中';
+    const timeEl=document.createElement('span');
+    timeEl.className='pdmaas-beautify-progress-time';
+    timeEl.textContent='0.0s';
+    const cancelBtn=document.createElement('button');
+    cancelBtn.type='button';
+    cancelBtn.className='pdmaas-beautify-progress-cancel';
+    cancelBtn.textContent='取消';
+    cancelBtn.title='取消本次美化计算';
+    cancelBtn.addEventListener('click', e => { e.stopPropagation(); onCancel(); });
+    top.append(stageEl, timeEl, cancelBtn);
+    const track=document.createElement('div');
+    track.className='pdmaas-beautify-progress-track';
+    const fill=document.createElement('div');
+    fill.className='pdmaas-beautify-progress-bar';
+    track.appendChild(fill);
+    el.append(top, track);
+    relation.appendChild(el);
+    return { el, stageEl, timeEl, fill, shown: 0 };
+  }
+
+  function install(engine, installOpts) {
+    installOpts = installOpts || {};
     let warnedMissingAnchor = false;
     function mount() {
       document.querySelectorAll(selector).forEach(toolbar => {
@@ -290,32 +501,104 @@
         button.type='button';
         button.className='pdmaas-beautify';
         button.innerHTML=BEAUTIFY_ICON;
-        button.dataset.tip='一键美化：紧凑排布并生成圆滑曲线连线';
+        button.dataset.tip='一键美化：紧凑排布并生成圆滑曲线连线（后台计算，可取消）';
         button.setAttribute('aria-label','一键美化');
         const status=document.createElement('span');
         status.className='pdmaas-beautify-status';
         status.setAttribute('role','status');
         status.hidden=true;
-        let timeout;
+        let statusTimeout, showTimer, clockTimer, activeJob=null, panel=null, startAt=0;
+        const now=()=> (typeof performance!=='undefined' && performance.now ? performance.now() : Date.now());
+        const showStatus=text => {
+          status.textContent=text;
+          status.hidden=false;
+          clearTimeout(statusTimeout);
+          statusTimeout=setTimeout(()=>{status.hidden=true;},6000);
+        };
+        const updateTime=() => {
+          if (!panel || panel.el.hidden) return;
+          panel.timeEl.textContent=((now()-startAt)/1000).toFixed(1)+'s';
+        };
+        const updateProgress=p => {
+          if (!p || !panel) return;
+          const info=STAGE_PROGRESS[p.stage] || ['布局计算中', 20, 95];
+          const target=info[1]+(info[2]-info[1])*(Number(p.ratio)||0);
+          if (target>panel.shown) panel.shown=target;
+          const pct=Math.min(100, Math.round(panel.shown));
+          panel.fill.style.width=pct+'%';
+          panel.stageEl.textContent=info[0]+' · '+pct+'%';
+          updateTime();
+        };
+        const cleanupJob=() => {
+          clearTimeout(showTimer); showTimer=null;
+          clearInterval(clockTimer); clockTimer=null;
+          if (panel) panel.el.hidden=true;
+          activeJob=null;
+          button.disabled=false;
+          button.removeAttribute('aria-busy');
+          button.classList.remove('pdmaas-beautify-busy');
+          button.dataset.tip='一键美化：紧凑排布并生成圆滑曲线连线（后台计算，可取消）';
+        };
         control.append(button,status);
         bar=customToolbarFor(toolbar, true);
         if (!bar) return;
         const sql=bar.querySelector('.pdmaas-sql-control');
         if (sql) sql.before(control);
         else bar.appendChild(control);
-        button.addEventListener('click', () => {
+        button.addEventListener('mousedown', e => e.stopPropagation());
+        button.addEventListener('click', e => {
+          e.stopPropagation();
+          if (activeJob) return;
           try {
             const live=canvasProps(toolbar);
             if (!live || live.readonly || !toolbar.isConnected) throw Error('当前画布不可编辑');
             const graph=live.getGraph();
-            const m=apply(graph,engine);
-            status.textContent=`已美化 · ${m.overlaps} 处重合 · ${m.crossings} 处交叉 · 可撤销`;
+            const relation=toolbar.closest('.pdmaas-desgin-container-model-relation') || document.body;
+            status.hidden=true;
+            startAt=now();
+            if (!panel) {
+              panel=createProgressPanel(relation, () => { if (activeJob) activeJob.cancel(); });
+            } else if (panel.el.parentNode !== relation) {
+              relation.appendChild(panel.el);
+            }
+            panel.shown=0;
+            panel.fill.style.width='0%';
+            panel.stageEl.textContent='准备布局数据';
+            panel.timeEl.textContent='0.0s';
+            panel.el.hidden=true; // 延迟 150ms 显示，避免快任务闪烁
+            activeJob=startAsyncBeautify(graph, engine, {
+              timeBudgetMs: 2000,
+              hardTimeoutMs: 5000,
+              engineSource: installOpts.engineSource,
+              onProgress: updateProgress
+            });
+            button.disabled=true;
+            button.setAttribute('aria-busy','true');
+            button.classList.add('pdmaas-beautify-busy');
+            button.dataset.tip='美化计算中…可点击上方进度条的“取消”终止';
+            showTimer=setTimeout(()=>{ if (activeJob && panel) panel.el.hidden=false; },150);
+            clockTimer=setInterval(updateTime,100);
+            const finishJob=(fn) => { cleanupJob(); fn(); };
+            activeJob.promise.then(result => {
+              finishJob(() => {
+                if (result.discarded) { showStatus(result.reason || '画布已修改，本次结果未应用'); return; }
+                const m=result.metrics || {};
+                const sec=((result.elapsedMs || (now()-startAt))/1000).toFixed(2);
+                const ov=m.overlaps == null ? 0 : m.overlaps, cr=m.crossings == null ? 0 : m.crossings;
+                showStatus(`已美化 · ${ov} 处重合 · ${cr} 处交叉 · 计算 ${sec}s · 可撤销`);
+              });
+            }, error => {
+              finishJob(() => {
+                const code=error && error.code;
+                if (code==='CANCELLED') showStatus('已取消美化，画布保持原样');
+                else if (code==='BUDGET_EXCEEDED' || code==='HARD_TIMEOUT') showStatus('美化超时：限定时间内未找到满足条件的布局，已保留原布局');
+                else showStatus((error && error.message) || '美化失败');
+              });
+            });
           } catch (error) {
-            status.textContent=error.message || '美化失败';
+            cleanupJob();
+            showStatus((error && error.message) || '美化失败');
           }
-          status.hidden=false;
-          clearTimeout(timeout);
-          timeout=setTimeout(()=>{status.hidden=true;},6000);
         });
       });
     }
@@ -343,5 +626,5 @@
     mount();
   }
 
-  return {install};
+  return { install, apply, snapshot, buildWorkerSource, startAsyncBeautify, canvasToken };
 });

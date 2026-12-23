@@ -105,9 +105,12 @@
   }
 
   // Legacy straight-line metric used while searching candidates (fast).
-  function measureSkeleton(routes,nodes) {
+  function measureSkeleton(routes,nodes,control) {
     const segments=[], crossings=new Set(); let overlaps=0, through=0, length=0;
-    for (const r of routes) for (let i=1;i<r.points.length;i++) {
+    for (let ri=0; ri<routes.length; ri++) {
+      const r = routes[ri];
+      if (control && (ri % 4 === 0)) control.checkpoint('measure', ri / Math.max(1, routes.length));
+      for (let i=1;i<r.points.length;i++) {
       const a=r.points[i-1],b=r.points[i]; if(equal(a,b)) continue;
       const u=delta(b,a); length+=size(a,b);
       for (const n of nodes) if(intersectsInterior(a,b,n)) through++;
@@ -127,14 +130,16 @@
           crossings.add(`${[r.id,s.id].sort().join('|')}@${hit.x.toFixed(4)},${hit.y.toFixed(4)}`);
         }
       }
-      segments.push({a,b,id:r.id,terminals:[r.points[0],r.points.at(-1)]});
+        segments.push({a,b,id:r.id,terminals:[r.points[0],r.points.at(-1)]});
+      }
     }
     return {overlaps, through, crossings:crossings.size, length:Math.round(length)};
   }
 
   // Curve-aware metric on the geometry that is actually rendered.
-  function measure(routes, nodes) {
+  function measure(routes, nodes, control) {
     const infos = routes.map((r,idx) => {
+      if (control && (idx % 2 === 0)) control.checkpoint('measure', idx / Math.max(1, routes.length));
       const geom = Array.isArray(r.polyline) && r.polyline.length>=2 ? {polyline:r.polyline} : buildGeometry(r.points, CURVE_RADIUS);
       const pts = geom.polyline;
       const terminals = pts.length ? [pts[0], pts[pts.length-1]] : [];
@@ -197,6 +202,7 @@
       return overlap>0.8;
     };
     for (let i=0;i<all.length;i++) {
+      if (control && i % 32 === 0) control.checkpoint('measure', 0.5 + 0.5 * (i / Math.max(1, all.length)));
       const s1=all[i];
       for (const key of cellsOf(s1)) {
         const bucket=grid.get(key); if(!bucket) continue;
@@ -250,7 +256,8 @@
     return buildGeometry(pts, radius).path;
   }
 
-  function hybridRoutes(layoutNodes, edges, allowDirect, disabled) {
+  function hybridRoutes(layoutNodes, edges, allowDirect, disabled, control) {
+    if (control) control.checkpoint('route-gen', 0.1);
     const at = new Map(layoutNodes.map(n=>[n.id,n]));
     const c = 1 + Math.max(...layoutNodes.map(n=>n.col));
     const r = 1 + Math.max(...layoutNodes.map(n=>n.row));
@@ -325,7 +332,9 @@
       info.track=bestTrack; yCounts[bestTrack]++;
     }
     const queue=Array(r+1).fill(0);
+    if (control) control.checkpoint('route-gen', 0.5);
     return infos.map(info=>{
+      if (control) control.checkpoint('route-gen', 0.5);
       const {s,t}=info;
       if (info.direct) {
         const gap=Math.max(1,Math.abs(t.x-s.x));
@@ -368,7 +377,7 @@
     return {left, right, base: m[1]};
   }
 
-  function optimizeAllCurvePlacement(nodes, edges) {
+  function optimizeAllCurvePlacement(nodes, edges, control) {
     const n = nodes.length;
     const targetCells = Math.max(n + 4, Math.round(n * 1.35));
     const cols = Math.max(2, Math.round(Math.sqrt(targetCells)));
@@ -469,6 +478,7 @@
       for (let i=perm.length-1; i>0; i--) { const j=Math.floor(rng()*(i+1)); [perm[i],perm[j]]=[perm[j],perm[i]]; }
       let cur = evalPerm(perm), curScore = cur.hits*1000 + cur.xbad*1000 + cur.orderCost;
       for (let it=0; it<iters; it++) {
+        if (control && it % 128 === 0) control.checkpoint('placement', (rr + it / iters) / restarts);
         const a=Math.floor(rng()*total), b=Math.floor(rng()*total);
         if (a===b) continue;
         [perm[a],perm[b]]=[perm[b],perm[a]];
@@ -594,10 +604,10 @@
     return out;
   }
 
-  function arrangeAllCurves(nodes, edges) {
+  function arrangeAllCurves(nodes, edges, control) {
     if (!nodes.length || nodes.length > 40 || edges.length > 80) return null;
     if (nodes.some(n => n.locked)) return null;
-    const placement = optimizeAllCurvePlacement(nodes, edges);
+    const placement = optimizeAllCurvePlacement(nodes, edges, control);
     if (!placement) return null;
     const layout = placement.nodes;
     const layoutNodes = layout.map(nd => ({id:nd.id, x:nd.x, y:nd.y, width:nd.width, height:nd.height}));
@@ -649,6 +659,7 @@
     const accepted = [];
     const detours = [];
     for (const rec of recs) {
+      if (control) control.checkpoint('direct-routes', recs.indexOf(rec) / Math.max(1, recs.length));
       let ok = false;
       const gap = rec.ss > 0 ? rec.t.x - rec.s.x : rec.s.x - rec.t.x;
       if (rec.ss === -rec.ts && gap > 40) {
@@ -656,6 +667,7 @@
         const dy0 = fan.get(rec.id + '|s') || 0, ty0 = fan.get(rec.id + '|t') || 0;
         const tries = [[0,0],[0,16],[0,-16],[16,0],[-16,0],[0,32],[0,-32],[32,0],[-32,0],[0,48],[0,-48]];
         for (const [exs, ext] of tries) {
+          if (control) control.checkpoint('direct-routes', (recs.indexOf(rec) + 0.2) / Math.max(1, recs.length));
           const p0 = rec.s, p3 = rec.t;
           const c1 = point(p0.x + rec.ss * h, p0.y + dy0 + exs);
           const c2 = point(p3.x + rec.ts * h, p3.y + ty0 + ext);
@@ -663,7 +675,7 @@
           if (hitsNodes(poly, new Set([rec.sn.id, rec.tn.id]))) continue;
           const test = accepted.map(r => ({id:r.id, polyline:r.polyline}));
           test.push({id:rec.id, polyline:poly});
-          const m = measure(test, layoutNodes);
+          const m = measure(test, layoutNodes, control);
           if (m.overlaps === 0 && m.through === 0) {
             accepted.push({id:rec.id, points:poly, polyline:poly, direct:true, sourcePort:rec.sourcePort, targetPort:rec.targetPort});
             ok = true; break;
@@ -680,19 +692,20 @@
       const rec = detours[di];
       let best = null;
       for (const [M, extra, radius] of options) {
+        if (control) control.checkpoint('detours', di / Math.max(1, detours.length));
         const poly = visibilityCurvePath(rec, layout, layoutNodes, M, extra, radius);
         if (!poly) continue;
         if (hitsNodes(poly, new Set([rec.sn.id, rec.tn.id]))) continue;
         const test = accepted.map(r => ({id:r.id, polyline:r.polyline}));
         test.push({id:rec.id, polyline:poly});
-        const m = measure(test, layoutNodes);
+        const m = measure(test, layoutNodes, control);
         if (m.overlaps === 0 && m.through === 0) { best = {id:rec.id, points:poly, polyline:poly, direct:false, sourcePort:rec.sourcePort, targetPort:rec.targetPort}; break; }
       }
       if (!best) return null;
       accepted.push(best);
     }
     if (accepted.length !== edges.length) return null;
-    const metrics = measure(accepted, layoutNodes);
+    const metrics = measure(accepted, layoutNodes, control);
     if (metrics.overlaps || metrics.through) return null;
     let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
     for (const nd of layout) {
@@ -724,12 +737,40 @@
     };
   }
 
-  function arrange({nodes,edges}) {
+  function arrange({nodes,edges}, opts) {
+    opts = opts || {};
+    const budgetMs = Number(opts.timeBudgetMs) > 0 ? Number(opts.timeBudgetMs) : 0;
+    const startAt = Date.now();
+    const now = () => Date.now();
+    let lastReportAt = -Infinity, lastReportStage = '';
+    function report(stage, ratio, extra) {
+      if (typeof opts.onProgress !== 'function') return;
+      const t = now();
+      if (t - lastReportAt < 80) return;
+      lastReportAt = t; lastReportStage = stage;
+      opts.onProgress(Object.assign({ stage, ratio: Math.max(0, Math.min(1, Number(ratio) || 0)), elapsedMs: t - startAt }, extra || {}));
+    }
+    const control = {
+      checkpoint(stage, ratio) {
+        if (budgetMs > 0 && now() - startAt >= budgetMs) {
+          const err = new Error('美化超过时间预算（' + budgetMs + 'ms），已保留原布局');
+          err.code = 'BUDGET_EXCEEDED';
+          err.elapsedMs = now() - startAt;
+          throw err;
+        }
+        report(stage, ratio);
+      }
+    };
     if (!nodes.length) throw Error('当前画布没有实体');
+    control.checkpoint('start', 0);
     try {
-      const all = arrangeAllCurves(nodes, edges);
-      if (all) return all;
-    } catch (error) { /* fall back to hybrid layout */ }
+      const all = arrangeAllCurves(nodes, edges, control);
+      if (all) { control.checkpoint('done', 1); return all; }
+    } catch (error) {
+      if (error && error.code === 'BUDGET_EXCEEDED') throw error;
+      // fall back to hybrid layout
+    }
+    control.checkpoint('candidates', 0);
     if (nodes.some(n=>n.locked)) throw Error('画布中有锁定节点，请先解锁');
     if (nodes.length>150||edges.length>350) throw Error('当前图较大，请分图后再美化');
     const original=new Map(nodes.map(n=>[n.id,n]));
@@ -781,6 +822,7 @@
         }
       }
       for(const p of paths){
+        control.checkpoint('candidates', candidateProgress);
         let best=null,bestCost=Infinity;
         for(let j=0;j<=r;j++){
           const mid=startsY[j]+Y_GAP/2;
@@ -800,7 +842,8 @@
         return {id:p.id,points:pts};
       }
       const routes=paths.map(p=>route(p,p.track===undefined?(p.s.fanY+p.t.fanY)/2:startsY[p.track]+Y_GAP*(++queue[p.track])/(yCounts[p.track]+1)));
-      const metrics=measureSkeleton(routes,laid);
+      control.checkpoint('candidates', candidateProgress);
+      const metrics=measureSkeleton(routes,laid,control);
       if(metrics.overlaps||metrics.through)return null;
       metrics.width=Math.max(...laid.map(n=>n.x+n.width))-Math.min(...laid.map(n=>n.x));
       metrics.height=Math.max(...laid.map(n=>n.y+n.height))-Math.min(...laid.map(n=>n.y));
@@ -815,7 +858,11 @@
     const options=new Set([Math.max(1,preferred-1),preferred,Math.min(nodes.length,preferred+1)]);
     const orders=[byCurrent,byColumn,visit(byDegree,false),visit(byDegree,true),visit(byCurrent,false),visit(byColumn,true)];
     let best=null;
+    let candidateIdx = 0, candidateProgress = 0;
+    const totalCandidates = options.size * orders.length * 2;
     for(const c of options) for(const order of orders) for(const mode of [false,true]){
+      candidateProgress = candidateIdx++ / Math.max(1, totalCandidates);
+      control.checkpoint('candidates', candidateProgress);
       if(c<1||c>nodes.length || (mode&&Math.ceil(nodes.length/Math.ceil(nodes.length/c))!==c))continue;
       const plan=candidate(order,c,mode);if(plan&&(!best||plan.score<best.score))best=plan;
     }
@@ -827,12 +874,15 @@
       if(base&&base.score<best.score)best=base;
       for(let pass=0;pass<2;pass++){
         let improved=false;
-        for(let i=0;i<order.length;i++) for(const j of [i+1,i+columns]){
+        for(let i=0;i<order.length;i++) {
+        control.checkpoint('local-search', (pass + i / Math.max(1, order.length)) / 2);
+        for(const j of [i+1,i+columns]){
           if(j>=order.length)continue;
           const trial=[...order]; [trial[i],trial[j]]=[trial[j],trial[i]];
           const next=candidate(trial,columns,false);
           if(next&&next.score<best.score){best=next;order=trial;improved=true;}
         }
+      }
         if(!improved)break;
       }
     }
@@ -846,8 +896,10 @@
       const top=i?Math.max(...rows[i-1].map(n=>n.y+n.height)):Math.min(...rows[0].map(n=>n.y))-Y_GAP;
       for(let j=1;j<=9;j++)tracks.push(top+Y_GAP*j/10);
     }
+    let trackIdx = 0;
     for(const r of best.routes){
       if(best.routes.length>100)break;
+      control.checkpoint('tracks', Math.min(1, trackIdx++ / 100));
       if(r.points.length<5)continue;
       const track=r.points.findIndex((p,i,a)=>i>=2&&i<=a.length-4&&Math.abs(p.y-a[i+1].y)<EPS&&
         Math.abs(a[i-1].x-p.x)<EPS&&Math.abs(a[i+2].x-a[i+1].x)<EPS&&
@@ -855,12 +907,13 @@
       if(track<0)continue;
       const a=r.points[track];
       const others=best.routes.filter(x=>x!==r);
-      let metric=measureSkeleton([r,...others],best.nodes);
+      let metric=measureSkeleton([r,...others],best.nodes,control);
       for(const y of tracks){
+        control.checkpoint('tracks', Math.min(1, trackIdx / 100));
         if(usedY.has(y.toFixed(6)) || r.points.some(p=>Math.abs(p.y-y)<EPS))continue;
         const trial={id:r.id,points:r.points.map((p,i)=>i===track||i===track+1?point(p.x,y):p)};
         if(trial.points.some((p,i)=>i&&equal(p,trial.points[i-1])))continue;
-        const m=measureSkeleton([trial,...others],best.nodes);
+        const m=measureSkeleton([trial,...others],best.nodes,control);
         if(m.overlaps||m.through||m.crossings*240+m.length>=metric.crossings*240+metric.length)continue;
         r.points=trial.points;metric=m;usedY.add(y.toFixed(6));
       }
@@ -881,10 +934,12 @@
       try {
         const disabled=new Set();
         for (let round=0; round<10 && !applied; round++) {
-          const base=hybridRoutes(best.nodes, edges, true, disabled);
+          control.checkpoint('curves', (round / 10) * 0.5);
+          const base=hybridRoutes(best.nodes, edges, true, disabled, control);
           for (const R of radii) {
+            control.checkpoint('curves', (round / 10 + R / 50) * 0.5);
             const built=buildWith(base,R);
-            const m=measure(built,best.nodes);
+            const m=measure(built,best.nodes,control);
             if (!m.overlaps && !m.through) { applied={routes:built,metrics:m,radius:R,hybrid:true}; break; }
           }
           if (applied) break;
@@ -892,9 +947,10 @@
           if (!directs.length) break;
           let bestId=null, bestCost=Infinity;
           for (const id of directs) {
+            control.checkpoint('curves', 0.5 + 0.4 * (round / 10));
             const trialDisabled=new Set(disabled); trialDisabled.add(id);
-            const trial=hybridRoutes(best.nodes, edges, true, trialDisabled);
-            const tm=measure(buildWith(trial,CURVE_RADIUS),best.nodes);
+            const trial=hybridRoutes(best.nodes, edges, true, trialDisabled, control);
+            const tm=measure(buildWith(trial,CURVE_RADIUS),best.nodes,control);
             const cost=tm.overlaps*10+tm.through;
             if (cost<bestCost) { bestCost=cost; bestId=id; }
           }
@@ -906,11 +962,13 @@
     if (!applied) {
       for (const R of radii) {
         const built=buildWith(legacy,R);
-        const m=measure(built,best.nodes);
+        control.checkpoint('curves', 0.85);
+        const m=measure(built,best.nodes,control);
         if (!m.overlaps && !m.through) { applied={routes:built,metrics:m,radius:R,hybrid:false}; break; }
       }
     }
     if (!applied) throw Error('未能生成不重合的曲线连线，已保留原布局');
+    control.checkpoint('done', 1);
     best.routes=applied.routes;
     const base=best.metrics;
     Object.assign(base, applied.metrics);

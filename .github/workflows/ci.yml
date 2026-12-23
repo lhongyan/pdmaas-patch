@@ -34,11 +34,14 @@ jobs:
       - name: Python tests
         run: python3 -m unittest discover -s tests -v
 
-      - name: Browser canvas highlight tests
-        run: python3 tests/theme-canvas.test.py
+      - name: Browser integration tests
+        run: |
+          python3 tests/theme-canvas.test.py
+          python3 tests/layout-worker.test.py
 
       - name: Node tests
         run: |
+          node tests/layout-async.test.js
           node tests/sql-generator.test.js
           node tests/sql-button.test.js
           node tests/canvas-selection.test.js

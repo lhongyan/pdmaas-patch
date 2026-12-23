@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.19.0
+  | bash -s -- --ref v1.20.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -84,7 +84,7 @@ pdmaas-patch install-launcher --desktop --replace-existing
 ## 功能
 
 - Gruvbox 深色主题及首屏深色启动
-- 画布关系图一键美化（紧凑排布、曲线连线、避免节点重叠）
+- 画布关系图一键美化（Web Worker 后台计算、底部阶段进度条与取消、2s 软预算保护、紧凑曲线排布）
 - 选中节点及其关联节点/连线高亮、数据流动效果
 - 画布独立图标工具条：一键美化、生成关联查询 SQL、复制表名、查询语句、删除语句、更新语句、插入语句
 - 删除/更新优先按主键，无主键时回退到唯一索引；单表有多个可用键时可手动切换“定位键”
@@ -171,6 +171,8 @@ CONTRIBUTING.md  贡献与开发测试说明
 ```bash
 python3 -m unittest discover -s tests -v
 python3 tests/theme-canvas.test.py
+python3 tests/layout-worker.test.py
+node tests/layout-async.test.js
 node tests/sql-generator.test.js
 node tests/sql-button.test.js
 node tests/canvas-selection.test.js

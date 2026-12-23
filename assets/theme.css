@@ -477,6 +477,76 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
   pointer-events: none;
 }
 
+.pdmaas-beautify:disabled,
+.pdmaas-beautify.pdmaas-beautify-busy {
+  opacity: .55;
+  cursor: progress;
+}
+
+.pdmaas-beautify-progress {
+  position: absolute;
+  right: 10px;
+  bottom: 110px;
+  z-index: 5;
+  width: min(330px, calc(100% - 20px));
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid var(--g-border);
+  border-radius: 6px;
+  background: var(--g-bg1);
+  color: var(--g-fg);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .45);
+  font-size: 12px;
+}
+.pdmaas-beautify-progress[hidden] {
+  display: none !important;
+}
+.pdmaas-beautify-progress-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pdmaas-beautify-progress-stage {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pdmaas-beautify-progress-time {
+  color: var(--g-fg2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pdmaas-beautify-progress-cancel {
+  padding: 2px 8px;
+  border: 1px solid var(--g-border);
+  border-radius: 4px;
+  background: var(--g-bg2);
+  color: var(--g-fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pdmaas-beautify-progress-cancel:hover {
+  border-color: var(--g-red);
+  color: var(--g-red);
+}
+.pdmaas-beautify-progress-track {
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 4px;
+  background: var(--g-bg0h);
+  overflow: hidden;
+}
+.pdmaas-beautify-progress-bar {
+  width: 0;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--g-aqua);
+  transition: width .12s linear;
+}
+
 /* 标签页文字溢出的渐隐遮罩（白色 -> 标签底色），兜底 theme.js 拦不到的情况 */
 .pdmaas-desgin-components-tab-header-item > span::after {
   background: linear-gradient(90deg, rgba(60, 56, 54, 0.3) 0px, rgb(60, 56, 54)) !important;
