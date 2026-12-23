@@ -6,7 +6,6 @@
 
   const EPS = 1e-6;
   const FILLET_K = 4 / 3;
-  const RADIUS = 28;
   const NEAR_TERMINAL = 22;
   const MIN_SEP = 5;
 
@@ -138,11 +137,11 @@
       p0.x + (p1.x - p0.x) * 2 / 3, p0.y + (p1.y - p0.y) * 2 / 3, p1.x, p1.y];
   }
 
-  function filletWaypoints(rawPts, radius, minFirst, minLast) {
+  function filletWaypoints(rawPts, ratio, minFirst, minLast) {
     const pts = simplifyWaypoints(rawPts);
     if (pts.length < 2) return [straightCubic(rawPts[0], rawPts[rawPts.length - 1])];
-    if (pts.length === 2) return [straightCubic(pts[0], pts[1])];
     const segments = [];
+    if (pts.length === 2) return [straightCubic(pts[0], pts[1])];
     let cur = pts[0];
     for (let i = 1; i < pts.length - 1; i++) {
       const prev = pts[i - 1], corner = pts[i], next = pts[i + 1];
@@ -150,17 +149,10 @@
       if (li < 1e-4 || lo < 1e-4) continue;
       const ux = (corner.x - prev.x) / li, uy = (corner.y - prev.y) / li;
       const vx = (next.x - corner.x) / lo, vy = (next.y - corner.y) / lo;
-      const dot = clamp(ux * vx + uy * vy, -1, 1);
-      const turn = Math.acos(dot);
-      if (turn < 0.02 || Math.PI - turn < 0.02) {
-        if (dist(cur, corner) > 0.3) segments.push(straightCubic(cur, corner));
-        cur = corner;
-        continue;
-      }
+      const turn = Math.acos(clamp(ux * vx + uy * vy, -1, 1));
       const minB = i === 1 ? minFirst : 0, minA = i === pts.length - 2 ? minLast : 0;
-      let d = Math.min(radius / Math.tan(turn / 2), Math.min(li - minB, lo - minA) * 0.96);
-      d = Math.max(0, d);
-      if (d < 2) {
+      let d = Math.max(0, Math.min(li - minB, lo - minA) * ratio);
+      if (ratio <= 0.001 || turn < 0.02 || Math.PI - turn < 0.02 || d < 1) {
         if (dist(cur, corner) > 0.3) segments.push(straightCubic(cur, corner));
         cur = corner;
         continue;
@@ -206,9 +198,11 @@
   function beziersToPath(start, beziers) {
     const f = v => Math.round(v * 100) / 100;
     let d = 'M ' + f(start.x) + ' ' + f(start.y);
+    let prev = { x: start.x, y: start.y };
     for (const b of beziers) {
-      // Collapse straight cubics to L for compact SVG (exact same geometry)
-      d += ' C ' + f(b[0]) + ' ' + f(b[1]) + ' ' + f(b[2]) + ' ' + f(b[3]) + ' ' + f(b[4]) + ' ' + f(b[5]);
+      if (isStraightCubic(b, prev)) d += ' L ' + f(b[4]) + ' ' + f(b[5]);
+      else d += ' C ' + f(b[0]) + ' ' + f(b[1]) + ' ' + f(b[2]) + ' ' + f(b[3]) + ' ' + f(b[4]) + ' ' + f(b[5]);
+      prev = { x: b[4], y: b[5] };
     }
     return d;
   }
@@ -342,18 +336,19 @@
   }
 
   // Build sections from raw orthogonal polylines, returning rendered curve data + sampled polylines
-  function sectionsToGeom(sections, radius) {
+  function sectionsToGeom(sections, ratio) {
+    const r = Number.isFinite(ratio) ? ratio : 0.3;
     const bezSections = [], paths = [], coarsePolys = [], densePolys = [];
     for (const raw of sections) {
       const pts = simplifyWaypoints(raw);
       if (pts.length < 2) continue;
-      const bz = filletWaypoints(pts, radius || RADIUS, 6, 6);
+      const bz = filletWaypoints(pts, r, 8, 8);
       bezSections.push(bz);
       paths.push(beziersToPath(pts[0], bz));
       coarsePolys.push(sampleBeziers(bz, pts[0], true));
       densePolys.push(sampleBeziers(bz, pts[0], false));
     }
-    return { bezSections, d: paths.join(' '), coarsePolys, densePolys };
+    return { ratio: r, bezSections, d: paths.join(' '), coarsePolys, densePolys };
   }
 
   function polysToSegsWithTerms(polys) {
@@ -436,8 +431,45 @@
     return { through, overlaps: overlapPairs, selfOverlap: selfOverlapLen, crossings, crowd, cost: through * 1e8 + selfOverlapLen * 1e6 + overlapPairs * 1e6 + crowd * 4500 + crossings * 240 };
   }
 
+  function routeThroughCount(geom, scene) {
+    const ps = polysToSegsWithTerms(geom.densePolys);
+    const hitNodes = new Set();
+    for (const sg of ps.segs) {
+      scene.boxGrid.query(Math.min(sg.a.x, sg.b.x) - 2, Math.min(sg.a.y, sg.b.y) - 2, Math.max(sg.a.x, sg.b.x) + 2, Math.max(sg.a.y, sg.b.y) + 2, bx => {
+        if (segRectInterior(sg.a, sg.b, bx.x0 + 1.5, bx.y0 + 1.5, bx.w - 3, bx.h - 3)) hitNodes.add(bx.i);
+        return true;
+      });
+    }
+    return hitNodes.size;
+  }
+
+  const CURVE_RATIOS = [0.45, 0.38, 0.3, 0.22, 0.15, 0.09, 0.05, 0];
+  function geomFor(r, ratio, sectionsOverride) {
+    const key = String(Math.round(ratio * 1000));
+    const useSections = sectionsOverride || r.sections;
+    if (!sectionsOverride) {
+      if (!r.geomCache) r.geomCache = {};
+      if (r.geomCache[key]) return r.geomCache[key];
+      const g = sectionsToGeom(useSections, ratio);
+      r.geomCache[key] = g;
+      return g;
+    }
+    return sectionsToGeom(useSections, ratio);
+  }
+
+  function pickInitialCurve(r, scene) {
+    for (const ratio of CURVE_RATIOS) {
+      const g = geomFor(r, ratio);
+      if (routeThroughCount(g, scene) === 0) {
+        r.ratio = ratio;
+        return g;
+      }
+    }
+    r.ratio = 0;
+    return geomFor(r, 0);
+  }
+
   function reduceOverlaps(routeObjs, scene, deadline, onProgress) {
-    // routeObjs: [{ id, sections, terms, geom, coarse, dense }]
     const otherIndex = createSpatialGrid(96);
     const termsMap = new Map();
 
@@ -449,24 +481,24 @@
           fresh.insert(item, Math.min(sg.a.x, sg.b.x) - 6, Math.min(sg.a.y, sg.b.y) - 6, Math.max(sg.a.x, sg.b.x) + 6, Math.max(sg.a.y, sg.b.y) + 6);
         }
       }
-      // replace contents of otherIndex by swapping reference via closure variable
       indexRef.current = fresh;
     }
     const indexRef = { current: otherIndex };
     function getIndex() { return indexRef.current; }
 
     for (const r of routeObjs) {
-      const geom = sectionsToGeom(r.sections, RADIUS);
-      r.geom = geom;
-      const ps = polysToSegsWithTerms(geom.coarsePolys);
+      r.sections = r.baseSections.map(s => s.map(p => point(p.x, p.y)));
+      r.geom = pickInitialCurve(r, scene);
+      const ps = polysToSegsWithTerms(r.geom.coarsePolys);
       r.segs = ps.segs;
       r.terms = ps.terms;
       termsMap.set(r.id, r.terms);
     }
     rebuildIndex();
 
+    const offsetList = [0, 10, -10, 18, -18, 28, -28, 40, -40];
+
     for (let pass = 0; pass < 2; pass++) {
-      // Identify routes currently having overlap with others
       const stats = routeObjs.map(r => {
         const m = measureAgainstScene(r.segs, r.terms, scene, getIndex(), r.id, termsMap);
         return { r, m };
@@ -479,31 +511,32 @@
         if (Date.now() > deadline) return;
         if (si % 8 === 0 && onProgress) onProgress('deoverlap', (pass + si / Math.max(1, stats.length)) / 2);
 
-        const { r, m: currentM } = stats[si];
-        // Recompute current score against latest index
+        const { r } = stats[si];
         const baseM = measureAgainstScene(r.segs, r.terms, scene, getIndex(), r.id, termsMap);
         if (baseM.overlaps === 0 && baseM.selfOverlap === 0 && baseM.through === 0) continue;
 
-        const offsets = [0, 9, -9, 16, -16, 24, -24, 34, -34, 48, -48];
         let bestCand = null;
-        for (const off of offsets) {
-          const candSections = off === 0
-            ? r.baseSections
-            : r.baseSections.map((sec, idx) => {
-                // Offset interior segments; for multi-section keep first/last ports exact
-                return offsetPolyline(sec, off);
-              });
-          const candGeom = sectionsToGeom(candSections, RADIUS);
-          const ps = polysToSegsWithTerms(candGeom.coarsePolys);
-          const cm = measureAgainstScene(ps.segs, ps.terms, scene, getIndex(), r.id, termsMap);
-          const betterScore = cm.cost + candGeom.d.length * 0; // length below
-          const bestScore = bestCand ? bestCand.score : (baseM.cost + 1);
-          if (cm.through === 0 && cm.selfOverlap === 0 && (baseM.overlaps > 0 ? cm.overlaps < baseM.overlaps || (cm.overlaps === baseM.overlaps && betterScore < bestScore * 0.85) : betterScore < bestScore)) {
-            if (!bestCand || betterScore < bestCand.score) bestCand = { geom: candGeom, segs: ps.segs, terms: ps.terms, score: betterScore, off, overlaps: cm.overlaps };
+        for (const off of offsetList) {
+          const secs = off === 0 ? r.sections : r.sections.map(sec => offsetPolyline(sec, off));
+          const ratios = off === 0 ? CURVE_RATIOS : [r.ratio, 0.25, 0.12];
+          for (const ratio of ratios) {
+            const geom = off === 0 ? geomFor(r, ratio) : sectionsToGeom(secs, ratio);
+            const ps = polysToSegsWithTerms(geom.coarsePolys);
+            const cm = measureAgainstScene(ps.segs, ps.terms, scene, getIndex(), r.id, termsMap);
+            if (cm.selfOverlap !== 0 || routeThroughCount(geom, scene) !== 0) continue;
+            // Must not increase overlap count; prefer fewer overlaps, then smoother/higher ratio and lower crowd/crossings
+            if (cm.overlaps > baseM.overlaps) continue;
+            if (cm.overlaps === baseM.overlaps && !(cm.crossings * 240 + cm.crowd * 4500 < baseM.crossings * 240 + baseM.crowd * 4500 && ratio >= r.ratio - 1e-6)) continue;
+            const score = cm.overlaps * 1e7 + cm.crossings * 260 + cm.crowd * 4500 - ratio * 40000 + (off === 0 ? 0 : 500);
+            if (!bestCand || score < bestCand.score) {
+              bestCand = { geom, segs: ps.segs, terms: ps.terms, score, off, sections: secs, ratio };
+            }
           }
+          if (bestCand && bestCand.geom && bestCand.score < -10000) break; // zero overlaps found
         }
         if (bestCand) {
-          r.sections = bestCand.off === 0 ? r.baseSections : r.baseSections.map(sec => offsetPolyline(sec, bestCand.off));
+          r.sections = bestCand.sections;
+          r.ratio = bestCand.ratio;
           r.geom = bestCand.geom;
           r.segs = bestCand.segs;
           r.terms = bestCand.terms;
@@ -585,7 +618,8 @@
       width: Math.round(maxX - minX),
       height: Math.round(maxY - minY),
       minGap: 36,
-      curveRadius: RADIUS,
+      curveRadius: 0.45,
+      curveRatio: true,
       allCurves: true
     };
   }
@@ -631,7 +665,6 @@
         targetPort: ep.targetPort,
         fallbackPoints: [{ x: sn.x + sp.x, y: sn.y + sp.y }, { x: tn.x + tp.x, y: tn.y + tp.y }]
       };
-      r.geom = sectionsToGeom(r.sections, RADIUS);
       routeObjs.push(r);
     }
 
@@ -652,7 +685,7 @@
       targetPort: r.targetPort
     }));
 
-    metrics.curveRadius = RADIUS;
+    metrics.curveRadius = 0.45;
     onProgress({ stage: 'done', ratio: 1, elapsedMs: Date.now() - t0 });
     return {
       engine: 'elk',

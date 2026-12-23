@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.21.0
+  | bash -s -- --ref v1.21.1
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -84,7 +84,7 @@ pdmaas-patch install-launcher --desktop --replace-existing
 ## 功能
 
 - Gruvbox 深色主题及首屏深色启动
-- 画布关系图双美化按钮：原「一键美化」（紧凑网格 + 曲线）与新增「大图美化(ELK)」（ELK 分层算法 + 字段端口对齐 + 圆角三次贝塞尔曲线 + 分车道去重合，面向大图/复杂外键关系，支持超过 150 节点/350 边的画布）
+- 画布关系图双美化按钮：原「一键美化」（紧凑网格 + 曲线）与新增「大图美化(ELK)」（ELK 分层算法 + 字段端口对齐 + 自适应比例圆角大弧线（每条线选不穿节点的最大弯曲度）+ 分车道去重合，面向大图/复杂外键关系，支持超过 150 节点/350 边的画布）
 - 两种美化均在 Web Worker 后台计算，复用底部阶段进度条、取消、时间预算保护与单次撤销
 - 选中节点及其关联节点/连线高亮、数据流动效果
 - 画布独立图标工具条：一键美化、大图美化(ELK)、生成关联查询 SQL、复制表名、查询语句、删除语句、更新语句、插入语句（均可在设置弹窗单独开关）
