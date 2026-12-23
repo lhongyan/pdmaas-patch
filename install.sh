@@ -6,6 +6,10 @@ set -euo pipefail
 
 REPO="lhongyan/pdmaas-patch"
 REF="${PDMAAS_PATCH_REF:-main}"
+REF_EXPLICIT=0
+if [ -n "${PDMAAS_PATCH_REF:-}" ]; then
+  REF_EXPLICIT=1
+fi
 CHECKSUM=""
 SOURCE_DIR=""
 ARCHIVE_FILE=""
@@ -53,10 +57,12 @@ while [ $# -gt 0 ]; do
     --ref)
       [ $# -ge 2 ] || { echo "错误: --ref 缺少参数" >&2; exit 1; }
       REF="$2"
+      REF_EXPLICIT=1
       shift 2
       ;;
     --ref=*)
       REF="${1#*=}"
+      REF_EXPLICIT=1
       shift
       ;;
     --checksum)
@@ -140,7 +146,9 @@ verify_checksum() {
 
 SRC=""
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
-if [ -n "$SCRIPT_PATH" ] && [ -f "$SCRIPT_PATH" ]; then
+if [ -n "$SCRIPT_PATH" ] && [ -f "$SCRIPT_PATH" ] \
+  && [ -z "$SOURCE_DIR" ] && [ -z "$ARCHIVE_FILE" ] && [ -z "$ARCHIVE_URL" ] \
+  && [ "$REF_EXPLICIT" = "0" ]; then
   CANDIDATE="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
   if [ -f "$CANDIDATE/assets/theme.css" ] && [ -f "$CANDIDATE/bin/pdmaas-patch" ]; then
     SRC="$CANDIDATE"

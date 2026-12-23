@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.11.0
+  | bash -s -- --ref v1.11.1
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -169,6 +169,7 @@ CONTRIBUTING.md  贡献与开发测试说明
 python3 -m unittest discover -s tests -v
 node tests/sql-generator.test.js
 node tests/sql-button.test.js
+node tests/canvas-selection.test.js
 bash -n install.sh bin/pdmaas-patch
 ```
 

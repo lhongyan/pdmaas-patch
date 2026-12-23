@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.11.1] - 2026-12-23
+
+### Fixed
+
+- 修复在本地仓库目录执行 `install.sh --archive` 或 `--ref` 时，本地目录自动检测优先导致显式指定参数被忽略的问题；现在显式 `--source`、`--archive`、`--url`、`--ref` 均优先生效
+
+### Added
+
+- 增加 `install.sh` CLI 集成测试：本地源码安装/卸载、离线归档正确 SHA256 安装、错误 SHA256 拒绝且不写入
+- 增加画布选区与关联范围（`collectSelection`/`buildScope`）的 Node 测试
+- CI 纳入新增测试文件
+
 ## [1.11.0] - 2026-12-23
 
 ### Changed

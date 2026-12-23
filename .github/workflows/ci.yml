@@ -38,3 +38,4 @@ jobs:
         run: |
           node tests/sql-generator.test.js
           node tests/sql-button.test.js
+          node tests/canvas-selection.test.js

@@ -18,6 +18,7 @@ python3 -m py_compile lib/asar_patch.py tests/test_asar_patch.py
 python3 -m unittest discover -s tests -v
 node tests/sql-generator.test.js
 node tests/sql-button.test.js
+node tests/canvas-selection.test.js
 for f in assets/*.js; do node --check "$f"; done
 ```
 
