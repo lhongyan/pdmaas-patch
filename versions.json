@@ -1,6 +1,6 @@
 {
   "name": "pdmaas-patch",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "PDMaas 界面增强补丁（主题 / 工具条 / SQL 辅助）",
   "supportedAppVersions": [
     "2.3.5"

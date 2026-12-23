@@ -576,7 +576,6 @@
   run();
   renameBrand();
   decorateRecentActions();
-  setInterval(function () { renameBrand(); decorateRecentActions(); }, 1000);
   installErFieldTooltip();
 
   try {
@@ -599,9 +598,18 @@
 
   /* 懒加载样式表重写 + 动态插入节点（x6 画布渲染的实体框）的内联样式重写 */
   var sheetTimer = null;
+  var homeDecorTimer = null;
+  function scheduleHomeDecorations() {
+    if (homeDecorTimer) return;
+    homeDecorTimer = setTimeout(function () {
+      homeDecorTimer = null;
+      decorateRecentActions();
+    }, 200);
+  }
   new MutationObserver(function (mutations) {
     renameBrand();
     var sheetHit = false;
+    var homeHit = false;
     for (var i = 0; i < mutations.length; i++) {
       var mutation = mutations[i];
       if (mutation.type !== 'childList') continue;
@@ -612,6 +620,8 @@
         if (n.classList && n.classList.contains('g-er-flow-overlay')) continue;
         if (n.nodeName === 'STYLE' || n.nodeName === 'LINK') sheetHit = true;
         else pendingRoots.add(n);
+        if (n.matches && n.matches('[class*="homeModel-right-recent"]')) homeHit = true;
+        else if (n.querySelector && n.querySelector('[class*="homeModel-right-recent"]')) homeHit = true;
       }
     }
     if (sheetHit) {
@@ -621,6 +631,7 @@
         hideNightToggle();
       }, 100);
     }
+    if (homeHit) scheduleHomeDecorations();
     if (pendingRoots.size) scheduleIncrementalInline();
   }).observe(document.documentElement, { childList: true, subtree: true });
 })();

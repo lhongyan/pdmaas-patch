@@ -60,6 +60,7 @@
     const fields = (table && table.fields) || [];
     const primary = fields.filter(f => f && (Number(f.primaryKey) === 1 || f.primaryKey === true));
     if (primary.length) return { kind: 'PRIMARY KEY', name: 'PRIMARY', fields: primary };
+    const candidates = [];
     for (const idx of (table && table.indexes) || []) {
       if (String(idx && idx.type || '').toUpperCase() !== 'UNIQUE') continue;
       const columns = [];
@@ -74,9 +75,16 @@
         }
         columns.push(f);
       }
-      if (ok && columns.length) return { kind: 'UNIQUE INDEX', name: idx.defKey || '', fields: columns };
+      if (ok && columns.length) candidates.push({ kind: 'UNIQUE INDEX', name: idx.defKey || '', fields: columns });
     }
-    return null;
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => {
+      const aNotNull = a.fields.every(f => Number(f.notNull) === 1);
+      const bNotNull = b.fields.every(f => Number(f.notNull) === 1);
+      if (aNotNull !== bNotNull) return aNotNull ? -1 : 1;
+      return a.fields.length - b.fields.length;
+    });
+    return candidates[0];
   }
 
   function keyNote(key) {
@@ -398,6 +406,31 @@
     currentModal = null;
   }
 
+  function bindModalKeyboard(overlay, dialog) {
+    overlay.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        closeModal();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusable = [...dialog.querySelectorAll('button:not([disabled]), select, textarea, input, [tabindex]:not([tabindex="-1"])')]
+        .filter(el => !el.hidden && el.offsetParent !== null);
+      if (!focusable.length) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
+  }
+
   function openSqlModal(selection) {
     closeModal();
     const overlay = document.createElement('div');
@@ -409,6 +442,9 @@
     });
     const dialog = document.createElement('div');
     dialog.className = 'pdmaas-sql-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', '生成 SELECT SQL');
     dialog.addEventListener('mousedown', e => e.stopPropagation());
 
     const header = document.createElement('div');
@@ -512,9 +548,7 @@
         console.warn('SQL 复制失败', error);
       });
     });
-    overlay.addEventListener('keydown', e => {
-      if (e.key === 'Escape') closeModal();
-    });
+    bindModalKeyboard(overlay, dialog);
     render();
     overlay.tabIndex = -1;
     overlay.focus();
@@ -532,6 +566,9 @@
     });
     const dialog = document.createElement('div');
     dialog.className = 'pdmaas-sql-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', result.title || 'SQL 预览');
     dialog.addEventListener('mousedown', e => e.stopPropagation());
 
     const header = document.createElement('div');
@@ -593,9 +630,7 @@
         console.warn('SQL 复制失败', error);
       });
     });
-    overlay.addEventListener('keydown', e => {
-      if (e.key === 'Escape') closeModal();
-    });
+    bindModalKeyboard(overlay, dialog);
     overlay.tabIndex = -1;
     overlay.focus();
   }

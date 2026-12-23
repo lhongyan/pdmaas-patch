@@ -61,6 +61,23 @@ assert.strictEqual(
   'SELECT * FROM t_ds_project;\n\nSELECT * FROM t_unique_only;'
 );
 
+// unique index preference: non-null and fewer columns
+const multiUnique = {
+  id: 'm1',
+  defKey: 't_multi_unique',
+  fields: [
+    { id: 'm_f1', defKey: 'a', baseDataType: 'INT', primaryKey: 0, notNull: 0 },
+    { id: 'm_f2', defKey: 'b', baseDataType: 'INT', primaryKey: 0, notNull: 1 },
+    { id: 'm_f3', defKey: 'c', baseDataType: 'INT', primaryKey: 0, notNull: 1 }
+  ],
+  indexes: [
+    { defKey: 'uk_ab', type: 'UNIQUE', fields: [{ fieldId: 'm_f1' }, { fieldId: 'm_f2' }] },
+    { defKey: 'uk_c', type: 'UNIQUE', fields: [{ fieldId: 'm_f3' }] }
+  ]
+};
+assert.strictEqual(mod.resolveRowKey(multiUnique).name, 'uk_c');
+assert.deepStrictEqual(mod.resolveRowKey(multiUnique).fields.map(f => f.defKey), ['c']);
+
 // delete / update by primary key
 const del = mod.generateStatements('delete', [project]);
 assert.strictEqual(del.sql, 'DELETE FROM t_ds_project\nWHERE id = ?;');

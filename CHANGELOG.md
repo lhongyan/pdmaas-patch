@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.5.0] - 2026-12-23
+
+### Added
+
+- SQL 弹窗增加 `role="dialog"`、`aria-modal` 和 Tab 焦点循环
+- 新增 `SECURITY.md`、`CONTRIBUTING.md`、Issue/PR 模板
+
+### Changed
+
+- `theme.js` 移除每秒定时扫描，改为 MutationObserver 事件驱动刷新首页操作提示
+- 唯一索引选择优先使用全部非空字段的索引，其次选择列数更少的索引
+- 增加唯一索引选择策略的回归测试
+
 ## [1.4.0] - 2026-12-23
 
 ### Added
