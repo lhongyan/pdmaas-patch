@@ -323,14 +323,14 @@ def cmd_apply(args):
         base_text = f.read().decode('utf-8')
     patched_text = apply_patches(base_text)
     new_bytes = patched_text.encode('utf-8')
-    write_archive(args.asar, args.asar, new_bytes)
+    write_archive(args.asar, args.out or args.asar, new_bytes)
     print('NEW_MAIN_SHA256=' + shlex.quote(hashlib.sha256(new_bytes).hexdigest()))
 
 
 def cmd_restore(args):
     with open(args.main, 'rb') as f:
         original = f.read()
-    write_archive(args.asar, args.asar, original)
+    write_archive(args.asar, args.out or args.asar, original)
     print('MAIN_SHA256=' + shlex.quote(hashlib.sha256(original).hexdigest()))
 
 
@@ -360,11 +360,13 @@ def main():
     p_apply = sub.add_parser('apply')
     p_apply.add_argument('--asar', required=True)
     p_apply.add_argument('--base-main', required=True)
+    p_apply.add_argument('--out')
     p_apply.set_defaults(func=cmd_apply)
 
     p_restore = sub.add_parser('restore')
     p_restore.add_argument('--asar', required=True)
     p_restore.add_argument('--main', required=True)
+    p_restore.add_argument('--out')
     p_restore.set_defaults(func=cmd_restore)
 
     p_check = sub.add_parser('check-patch')

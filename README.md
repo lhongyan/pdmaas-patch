@@ -22,6 +22,18 @@ bash /tmp/pdmaas-patch-install.sh
 
 重启 PDMaas 后生效。
 
+### 指定版本和校验和
+
+```bash
+# 安装并自动校验 Release 附件的 SHA256
+curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
+  | bash -s -- --ref v1.1.0
+
+# 或手动指定压缩包 SHA256
+curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
+  | bash -s -- --ref main --checksum <sha256>
+```
+
 ### 指定安装目录
 
 ```bash
@@ -45,6 +57,7 @@ pdmaas-patch apply         # 应用补丁（已安装时不会重复修改）
 pdmaas-patch restore       # 恢复原始 main.js
 pdmaas-patch uninstall     # 恢复并删除已安装的补丁资源
 pdmaas-patch version       # 查看补丁版本
+pdmaas-patch --version     # 查看补丁版本
 ```
 
 公共选项：
@@ -58,9 +71,11 @@ pdmaas-patch version       # 查看补丁版本
 
 - PDMaas 升级后 `app.asar` 会被替换，补丁会失效；重新运行 `install.sh` 或 `pdmaas-patch apply` 即可。
 - 默认只支持 `versions.json` 中列出的 PDMaas 版本；未验证版本会拒绝修改，确认风险后可加 `--force`。
-- 补丁只修改 `build/main.js`，不会重打包整个 `app.asar`；原始 `main.js` 备份在 `~/.config/pdmaas-patch/backup/original-main.js`。
+- 补丁只修改 `build/main.js`，不会重打包整个 `app.asar`；原始 `main.js` 备份按安装路径隔离保存在 `~/.config/pdmaas-patch/instances/<key>/original-main.js`。
+- 需要写入 `/opt/PDMaas-Pro` 时，补丁先在用户临时目录生成，`sudo` 只用于最终文件替换，不会以 root 身份执行用户目录中的脚本。
 - `pdmaas-patch restore` 只有在 `app.asar` 仍与安装记录一致时才会执行，避免 PDMaas 升级后误覆盖新版本。
-- 旧版 `pdmaas-theme` 补丁可以自动检测并迁移为 `pdmaas-patch`。
+- 旧版 `pdmaas-theme` 补丁和旧状态文件可以自动检测并迁移为 `pdmaas-patch`。
+- 安装/更新前会备份已有资源到 `~/.config/pdmaas-patch/backups/assets-<时间戳>/`。
 
 ## 目录结构
 
@@ -75,6 +90,18 @@ bin/pdmaas-patch 管理命令
 lib/asar_patch.py  asar main.js 读写与补丁逻辑（仅依赖 python3）
 versions.json    补丁版本和兼容的 PDMaas 版本
 install.sh       安装引导脚本
+tests/           自动化测试（Python asar 测试、Node SQL 生成测试）
+.github/         CI 配置
+CHANGELOG.md     版本变更记录
+LICENSE          许可证
+```
+
+## 开发测试
+
+```bash
+python3 -m unittest discover -s tests -v
+node tests/sql-button.test.js
+bash -n install.sh bin/pdmaas-patch
 ```
 
 ## 注意

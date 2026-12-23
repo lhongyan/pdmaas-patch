@@ -6,12 +6,10 @@ CONFIG_DIR="${PDMAAS_PATCH_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/pdmaas-patch}
 LIB="$CONFIG_DIR/lib/asar_patch.py"
 VERSIONS="$CONFIG_DIR/versions.json"
 ASSETS="$CONFIG_DIR/assets"
-STATE_FILE="$CONFIG_DIR/state.json"
-BACKUP_DIR="$CONFIG_DIR/backup"
-ORIGINAL_MAIN="$BACKUP_DIR/original-main.js"
 APP_DIR="${PDMAAS_APP_DIR:-/opt/PDMaas-Pro}"
 FORCE=0
 COMMAND=""
+TMP_ASAR=""
 
 usage() {
   cat <<'EOF'
@@ -20,6 +18,7 @@ usage() {
 选项:
   --app-dir DIR   指定 PDMaas 安装目录（默认 /opt/PDMaas-Pro）
   --force         忽略版本兼容性检查或回滚保护
+  --version       显示补丁版本
   -h, --help      显示帮助
 
 子命令:
@@ -46,6 +45,10 @@ while [ $# -gt 0 ]; do
       FORCE=1
       shift
       ;;
+    --version|-V)
+      COMMAND="version"
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -66,7 +69,21 @@ done
 [ -n "$COMMAND" ] || { usage >&2; exit 1; }
 
 ASAR="$APP_DIR/resources/app.asar"
+ASAR_REAL="$(readlink -f "$ASAR" 2>/dev/null || printf '%s' "$ASAR")"
 PYTHON="${PYTHON:-$(command -v python3 || true)}"
+APP_KEY="$(printf '%s' "$ASAR_REAL" | sha256sum | awk '{print $1}' | cut -c1-16)"
+INSTANCE_DIR="$CONFIG_DIR/instances/$APP_KEY"
+STATE_FILE="$INSTANCE_DIR/state.json"
+ORIGINAL_MAIN="$INSTANCE_DIR/original-main.js"
+LEGACY_STATE_FILE="$CONFIG_DIR/state.json"
+LEGACY_ORIGINAL_MAIN="$CONFIG_DIR/backup/original-main.js"
+
+cleanup_tmp() {
+  if [ -n "$TMP_ASAR" ]; then
+    rm -f "$TMP_ASAR"
+  fi
+}
+trap cleanup_tmp EXIT
 
 require_runtime() {
   if [ -z "$PYTHON" ] || [ ! -x "$PYTHON" ]; then
@@ -82,6 +99,45 @@ require_runtime() {
     echo "可通过 --app-dir 指定 PDMaas 安装目录" >&2
     exit 1
   fi
+  migrate_legacy_state
+}
+
+migrate_legacy_state() {
+  if [ ! -f "$LEGACY_STATE_FILE" ] || [ -f "$STATE_FILE" ] || [ ! -f "$LEGACY_ORIGINAL_MAIN" ]; then
+    return 0
+  fi
+  if "$PYTHON" - "$LEGACY_STATE_FILE" "$ASAR" "$ASAR_REAL" <<'PY'
+import json, os, sys
+try:
+    with open(sys.argv[1], 'r', encoding='utf-8') as f:
+        data = json.load(f)
+except Exception:
+    sys.exit(1)
+recorded = str(data.get('app_asar') or '')
+if not recorded:
+    sys.exit(1)
+same = recorded == sys.argv[2]
+try:
+    same = same or os.path.realpath(recorded) == os.path.realpath(sys.argv[3])
+except Exception:
+    pass
+sys.exit(0 if same else 1)
+PY
+  then
+    mkdir -p "$INSTANCE_DIR"
+    mv "$LEGACY_ORIGINAL_MAIN" "$ORIGINAL_MAIN"
+    mv "$LEGACY_STATE_FILE" "$STATE_FILE"
+    "$PYTHON" - "$STATE_FILE" "$ORIGINAL_MAIN" <<'PY'
+import json, sys
+with open(sys.argv[1], 'r', encoding='utf-8') as f:
+    data = json.load(f)
+data['backup'] = sys.argv[2]
+with open(sys.argv[1], 'w', encoding='utf-8') as f:
+    json.dump(data, f, ensure_ascii=False, indent=2)
+    f.write('\n')
+PY
+    rmdir "$CONFIG_DIR/backup" 2>/dev/null || true
+  fi
 }
 
 inspect_asar() {
@@ -94,22 +150,51 @@ version_supported() {
 import json, sys
 with open(sys.argv[1], 'r', encoding='utf-8') as f:
     data = json.load(f)
-supported = data.get('supportedAppVersions', [])
-sys.exit(0 if sys.argv[2] in supported else 1)
+sys.exit(0 if sys.argv[2] in data.get('supportedAppVersions', []) else 1)
 PY
 }
 
-run_writable() {
-  if [ -w "$ASAR" ] && [ -w "$(dirname "$ASAR")" ]; then
-    "$@"
-  else
-    if ! command -v sudo >/dev/null 2>&1; then
-      echo "错误: 当前用户没有写权限，且系统没有 sudo: $ASAR" >&2
-      exit 1
-    fi
-    echo ">> 需要管理员权限写入 $ASAR"
-    sudo "$@"
+check_free_space() {
+  local need available
+  need="$(stat -c '%s' "$ASAR")"
+  mkdir -p "$CONFIG_DIR/tmp"
+  available="$(df -Pk "$CONFIG_DIR" | awk 'NR==2 {print $4 * 1024}')"
+  if [ "${available:-0}" -lt "$need" ]; then
+    echo "错误: 临时目录空间不足（需要约 $((need / 1024 / 1024)) MB，可用 $((available / 1024 / 1024)) MB）" >&2
+    exit 1
   fi
+}
+
+replace_asar_with() {
+  local tmp="$1"
+  local target_dir mode owner group tmp_target tmp_dev target_dev
+  target_dir="$(dirname "$ASAR")"
+  mode="$(stat -c '%a' "$ASAR")"
+  owner="$(stat -c '%u' "$ASAR")"
+  group="$(stat -c '%g' "$ASAR")"
+  if [ -w "$ASAR" ] && [ -w "$target_dir" ]; then
+    mv -f "$tmp" "$ASAR"
+    TMP_ASAR=""
+    return 0
+  fi
+  if ! command -v sudo >/dev/null 2>&1; then
+    echo "错误: 当前用户没有写权限，且系统没有 sudo: $ASAR" >&2
+    exit 1
+  fi
+  echo ">> 需要管理员权限写入 $ASAR"
+  tmp_dev="$(stat -c '%d' "$(dirname "$tmp")")"
+  target_dev="$(stat -c '%d' "$target_dir")"
+  if [ "$tmp_dev" = "$target_dev" ]; then
+    sudo chown "$owner:$group" "$tmp"
+    sudo chmod "$mode" "$tmp"
+    sudo mv -f "$tmp" "$ASAR"
+  else
+    tmp_target="$ASAR.pdmaas-patch.tmp"
+    sudo install -m "$mode" -o "$owner" -g "$group" "$tmp" "$tmp_target"
+    sudo mv -f "$tmp_target" "$ASAR"
+    rm -f "$tmp"
+  fi
+  TMP_ASAR=""
 }
 
 cmd_version() {
@@ -130,6 +215,7 @@ cmd_status() {
   inspect_asar
   echo "PDMaas 版本: $APP_VERSION"
   echo "app.asar: $ASAR"
+  echo "实例标识: $APP_KEY"
   case "$ASAR_STATE" in
     patched)
       echo "补丁状态: 已安装（pdmaas-patch）"
@@ -201,26 +287,36 @@ PY
     echo ">> 检测到旧版主题补丁，将迁移到 pdmaas-patch"
   fi
 
-  mkdir -p "$BACKUP_DIR"
+  check_free_space
+  mkdir -p "$INSTANCE_DIR"
   echo ">> 提取原始 main.js 备份"
   "$PYTHON" "$LIB" base-main --asar "$ASAR" --out "$ORIGINAL_MAIN" >/dev/null
 
+  TMP_ASAR="$CONFIG_DIR/tmp/app.asar.apply.$$"
+  echo ">> 生成补丁后的 app.asar"
+  "$PYTHON" "$LIB" apply --asar "$ASAR" --base-main "$ORIGINAL_MAIN" --out "$TMP_ASAR" >/dev/null
+  if ! "$PYTHON" "$LIB" inspect --asar "$TMP_ASAR" | "$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("state") == "patched" else 1)'; then
+    echo "错误: 生成补丁包校验失败" >&2
+    exit 1
+  fi
+
   echo ">> 写入补丁到 app.asar"
-  run_writable "$PYTHON" "$LIB" apply --asar "$ASAR" --base-main "$ORIGINAL_MAIN" >/dev/null
+  replace_asar_with "$TMP_ASAR"
 
   inspect_asar
   if [ "$ASAR_STATE" != "patched" ]; then
     echo "错误: 补丁写入后状态异常（$ASAR_STATE）" >&2
     exit 1
   fi
-  "$PYTHON" - "$STATE_FILE" "$ASAR" "$APP_VERSION" "$ORIGINAL_MAIN" "$MAIN_SHA256" <<'PY'
+  "$PYTHON" - "$STATE_FILE" "$ASAR" "$APP_VERSION" "$ORIGINAL_MAIN" "$MAIN_SHA256" "$APP_KEY" <<'PY'
 import hashlib, json, sys, time
-state_path, asar, app_version, backup, patched_sha = sys.argv[1:6]
+state_path, asar, app_version, backup, patched_sha, app_key = sys.argv[1:7]
 with open(backup, 'rb') as f:
     original_sha = hashlib.sha256(f.read()).hexdigest()
 data = {
     'app_asar': asar,
     'app_version': app_version,
+    'instance_key': app_key,
     'original_main_sha256': original_sha,
     'patched_main_sha256': patched_sha,
     'backup': backup,
@@ -258,8 +354,18 @@ PY
       exit 1
     fi
   fi
+
+  check_free_space
+  TMP_ASAR="$CONFIG_DIR/tmp/app.asar.restore.$$"
+  echo ">> 生成恢复后的 app.asar"
+  "$PYTHON" "$LIB" restore --asar "$ASAR" --main "$ORIGINAL_MAIN" --out "$TMP_ASAR" >/dev/null
+  if ! "$PYTHON" "$LIB" inspect --asar "$TMP_ASAR" | "$PYTHON" -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("state") == "clean" else 1)'; then
+    echo "错误: 生成恢复包校验失败" >&2
+    exit 1
+  fi
+
   echo ">> 恢复原始 main.js"
-  run_writable "$PYTHON" "$LIB" restore --asar "$ASAR" --main "$ORIGINAL_MAIN" >/dev/null
+  replace_asar_with "$TMP_ASAR"
   rm -f "$STATE_FILE"
   inspect_asar
   if [ "$ASAR_STATE" != "clean" ]; then
@@ -271,6 +377,7 @@ PY
 
 cmd_uninstall() {
   if [ -n "$PYTHON" ] && [ -x "$PYTHON" ] && [ -f "$LIB" ] && [ -f "$ASAR" ]; then
+    migrate_legacy_state
     inspect_asar
     case "$ASAR_STATE" in
       patched) cmd_restore ;;

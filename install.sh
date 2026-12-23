@@ -1,14 +1,29 @@
 #!/usr/bin/env bash
 # pdmaas-patch 安装脚本
-# 本地运行: ./install.sh [--app-dir DIR] [--force]
+# 本地运行: ./install.sh [--app-dir DIR] [--force] [--checksum SHA256]
 # 远程运行: curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh | bash
 set -euo pipefail
 
 REPO="lhongyan/pdmaas-patch"
 REF="${PDMAAS_PATCH_REF:-main}"
+CHECKSUM=""
 APP_ARGS=()
 FORCE_ARGS=()
 UNINSTALL=0
+
+usage() {
+  cat <<'EOF'
+用法: install.sh [选项]
+
+选项:
+  --app-dir DIR       指定 PDMaas 安装目录（默认 /opt/PDMaas-Pro）
+  --force             忽略补丁版本兼容性检查
+  --ref REF           指定下载的分支或 tag（默认 main，例如 v1.1.0）
+  --checksum SHA256   校验下载的压缩包 SHA256
+  --uninstall         卸载已安装的 pdmaas-patch
+  -h, --help          显示帮助
+EOF
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -38,12 +53,22 @@ while [ $# -gt 0 ]; do
       REF="${1#*=}"
       shift
       ;;
+    --checksum)
+      [ $# -ge 2 ] || { echo "错误: --checksum 缺少参数" >&2; exit 1; }
+      CHECKSUM="$2"
+      shift 2
+      ;;
+    --checksum=*)
+      CHECKSUM="${1#*=}"
+      shift
+      ;;
     -h|--help)
-      sed -n '2,8p' "$0"
+      usage
       exit 0
       ;;
     *)
       echo "错误: 未知参数 $1" >&2
+      usage >&2
       exit 1
       ;;
   esac
@@ -66,6 +91,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
+verify_checksum() {
+  local file="$1"
+  local expected="${2,,}"
+  local actual
+  actual="$(sha256sum "$file" | awk '{print $1}')"
+  if [ "$actual" != "$expected" ]; then
+    echo "错误: SHA256 校验失败" >&2
+    echo "期望: $expected" >&2
+    echo "实际: $actual" >&2
+    exit 1
+  fi
+  echo ">> SHA256 校验通过"
+}
+
 SRC=""
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
 if [ -n "$SCRIPT_PATH" ] && [ -f "$SCRIPT_PATH" ]; then
@@ -77,12 +116,38 @@ fi
 
 if [ -z "$SRC" ]; then
   TMP_DIR="$(mktemp -d)"
-  URL="https://github.com/$REPO/archive/${REF}.tar.gz"
-  echo ">> 下载 pdmaas-patch ($REF)"
-  if ! curl -fsSL "$URL" | tar -xz -C "$TMP_DIR"; then
-    echo "错误: 下载失败: $URL" >&2
-    exit 1
+  ARCHIVE=""
+  if [[ "$REF" =~ ^v[0-9] ]]; then
+    ASSET="pdmaas-patch-${REF#v}.tar.gz"
+    RELEASE_URL="https://github.com/$REPO/releases/download/$REF/$ASSET"
+    if curl -fsSL --connect-timeout 8 --max-time 30 "$RELEASE_URL" -o "$TMP_DIR/$ASSET"; then
+      if [ -n "$CHECKSUM" ]; then
+        verify_checksum "$TMP_DIR/$ASSET" "$CHECKSUM"
+        ARCHIVE="$TMP_DIR/$ASSET"
+      elif curl -fsSL --connect-timeout 8 --max-time 30 "$RELEASE_URL.sha256" -o "$TMP_DIR/$ASSET.sha256"; then
+        echo ">> 校验 Release 附件 SHA256"
+        (cd "$TMP_DIR" && sha256sum -c "$ASSET.sha256")
+        ARCHIVE="$TMP_DIR/$ASSET"
+      else
+        echo ">> 警告: Release 未提供 .sha256，跳过校验和验证" >&2
+        ARCHIVE="$TMP_DIR/$ASSET"
+      fi
+    else
+      echo ">> Release 附件下载失败，回退到 GitHub 源码归档" >&2
+    fi
   fi
+  if [ -z "$ARCHIVE" ]; then
+    ARCHIVE="$TMP_DIR/pdmaas-patch-${REF}.tar.gz"
+    URL="https://codeload.github.com/$REPO/tar.gz/${REF}"
+    echo ">> 下载 pdmaas-patch ($REF)"
+    curl -fsSL --connect-timeout 15 --max-time 300 --retry 2 --retry-delay 1 "$URL" -o "$ARCHIVE"
+    if [ -n "$CHECKSUM" ]; then
+      verify_checksum "$ARCHIVE" "$CHECKSUM"
+    else
+      echo ">> 提示: 当前使用 $REF 源码归档，未做校验和验证；可指定 --checksum 或使用可访问的 Release 附件" >&2
+    fi
+  fi
+  tar -xzf "$ARCHIVE" -C "$TMP_DIR"
   SRC="$(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
   if [ -z "$SRC" ] || [ ! -f "$SRC/assets/theme.css" ]; then
     echo "错误: 下载内容不完整" >&2
@@ -92,6 +157,14 @@ fi
 
 CONFIG_DIR="${PDMAAS_PATCH_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/pdmaas-patch}"
 mkdir -p "$CONFIG_DIR/assets" "$CONFIG_DIR/lib" "$BIN_DIR"
+
+if [ -d "$CONFIG_DIR/assets" ]; then
+  BACKUP_ASSETS="$CONFIG_DIR/backups/assets-$(date +%Y%m%d%H%M%S)"
+  if [ -f "$CONFIG_DIR/assets/theme.css" ]; then
+    mkdir -p "$BACKUP_ASSETS"
+    cp -a "$CONFIG_DIR/assets/." "$BACKUP_ASSETS/"
+  fi
+fi
 
 for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js; do
   if [ ! -f "$SRC/assets/$file" ]; then

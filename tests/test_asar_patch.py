@@ -1,0 +1,240 @@
+import hashlib
+import importlib.util
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LIB = ROOT / "lib" / "asar_patch.py"
+BIN = ROOT / "bin" / "pdmaas-patch"
+
+spec = importlib.util.spec_from_file_location("asar_patch", LIB)
+patch_mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(patch_mod)
+
+MAIN = """/* eslint-disable */
+const {app, BrowserWindow} = require('electron');
+const path = require('path');
+const url = require('url');
+require('@electron/remote/main').initialize();
+
+let win;
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1220,
+    height: 600,
+    backgroundColor: 'transparent',
+    webPreferences: {
+      nodeIntegration: true,
+      contextIsolation: false,
+      enableRemoteModule: true,
+    }
+  });
+
+  require("@electron/remote/main").enable(win.webContents);
+
+let urls = []
+  win.loadURL(url.format({ pathname: path.join(__dirname, 'index.html') }));
+}
+"""
+
+
+def build_asar(path, main_text=MAIN, version="2.3.5"):
+    header = {"files": {}}
+    chunks = []
+    offsets = {}
+    entries = [
+        ("package.json", json.dumps({"name": "PDMaas-Pro", "version": version, "main": "./build/main.js"}).encode()),
+        ("build/main.js", main_text.encode()),
+        ("build/a.txt", b"shared-content"),
+        ("build/b.txt", None),
+        ("build/unique.txt", b"unique-content"),
+    ]
+    offset = 0
+    for rel, data in entries:
+        parts = rel.split("/")
+        node = header
+        for part in parts[:-1]:
+            node = node["files"].setdefault(part, {"files": {}})
+        if data is None:
+            shared_off, shared_size, shared_hash, shared_blocks = offsets["build/a.txt"]
+            node["files"][parts[-1]] = {"size": shared_size, "offset": str(shared_off)}
+            continue
+        size = len(data)
+        block_size = 4 * 1024 * 1024
+        integrity = {
+            "algorithm": "SHA256",
+            "hash": hashlib.sha256(data).hexdigest(),
+            "blockSize": block_size,
+            "blocks": [hashlib.sha256(data).hexdigest()],
+        }
+        node["files"][parts[-1]] = {"size": size, "offset": str(offset), "integrity": integrity}
+        offsets[rel] = (offset, size, integrity["hash"], integrity["blocks"])
+        chunks.append(data)
+        offset += size
+
+    header_json = json.dumps(header, separators=(",", ":"), ensure_ascii=False).encode()
+    raw_len = 4 + len(header_json)
+    pad = (-raw_len) % 4
+    payload_size = raw_len + pad
+    header_pickle = struct.pack("<II", payload_size, len(header_json)) + header_json + (b"\0" * pad)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<II", 4, len(header_pickle)))
+        f.write(header_pickle)
+        for chunk in chunks:
+            f.write(chunk)
+
+
+def run(args):
+    return subprocess.run(
+        [sys.executable, str(LIB), *args],
+        capture_output=True,
+        text=True,
+    )
+
+
+def inspect(asar):
+    result = run(["inspect", "--asar", str(asar)])
+    if result.returncode != 0:
+        raise AssertionError(result.stderr)
+    return json.loads(result.stdout)
+
+
+class AsarPatchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="pdmaas-patch-test-"))
+        self.asar = self.tmp / "app.asar"
+        build_asar(self.asar)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_inspect_clean(self):
+        info = inspect(self.asar)
+        self.assertEqual(info["version"], "2.3.5")
+        self.assertEqual(info["state"], "clean")
+        self.assertEqual(info["mainPath"], "build/main.js")
+
+    def test_apply_and_restore_roundtrip(self):
+        original_hash = hashlib.sha256(self.asar.read_bytes()).hexdigest()
+        base = self.tmp / "base.js"
+        patched = self.tmp / "patched.asar"
+        restored = self.tmp / "restored.asar"
+
+        result = run(["base-main", "--asar", str(self.asar), "--out", str(base)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(base.read_bytes(), MAIN.encode())
+
+        result = run(["apply", "--asar", str(self.asar), "--base-main", str(base), "--out", str(patched)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(hashlib.sha256(self.asar.read_bytes()).hexdigest(), original_hash)
+        self.assertEqual(inspect(patched)["state"], "patched")
+
+        header, data_start = patch_mod.read_header(patched)
+        main_text = patch_mod.read_entry(patched, header, data_start, "build/main.js").decode()
+        self.assertIn("pdmaas-patch-inject", main_text)
+        self.assertIn('".config", "pdmaas-patch", "assets"', main_text)
+        self.assertIn("disable-gpu-rasterization", main_text)
+        self.assertIn("pdmaas-patch-preload", main_text)
+
+        a_ent = patch_mod.entry_at(header, "build/a.txt")
+        b_ent = patch_mod.entry_at(header, "build/b.txt")
+        self.assertEqual(a_ent["offset"], b_ent["offset"])
+        self.assertEqual(patch_mod.read_entry(patched, header, data_start, "build/a.txt"),
+                         patch_mod.read_entry(patched, header, data_start, "build/b.txt"))
+
+        result = run(["restore", "--asar", str(patched), "--main", str(base), "--out", str(restored)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(inspect(restored)["state"], "clean")
+        header, data_start = patch_mod.read_header(restored)
+        self.assertEqual(patch_mod.read_entry(restored, header, data_start, "build/main.js").decode(), MAIN)
+
+    def test_legacy_markers_migrate_to_clean_base(self):
+        legacy = MAIN
+        legacy = legacy.replace(
+            patch_mod.BACKGROUND_ORIGINAL,
+            "backgroundColor: '#282828', // [dark-boot-patch]",
+        )
+        legacy = legacy.replace(
+            patch_mod.ANCHOR_INIT,
+            patch_mod.ANCHOR_INIT + '\napp.commandLine.appendSwitch("disable-gpu-rasterization"); // [gpu-raster-patch]',
+        )
+        legacy = legacy.replace(
+            patch_mod.ANCHOR_REMOTE,
+            patch_mod.ANCHOR_REMOTE + '\n      preload: require("path").join(require("os").homedir(), ".config", "PDMaas-Pro", "preload.js"), // [dark-boot-patch]',
+        )
+        legacy = legacy.replace(patch_mod.ANCHOR_ENABLE, patch_mod.ANCHOR_ENABLE + patch_mod.LEGACY_INJECT_BLOCK)
+        legacy_asar = self.tmp / "legacy.asar"
+        build_asar(legacy_asar, legacy)
+        self.assertEqual(inspect(legacy_asar)["state"], "legacy")
+
+        base = self.tmp / "legacy-base.js"
+        result = run(["base-main", "--asar", str(legacy_asar), "--out", str(base)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(base.read_text(), MAIN)
+
+        patched = self.tmp / "legacy-patched.asar"
+        result = run(["apply", "--asar", str(legacy_asar), "--base-main", str(base), "--out", str(patched)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        header, data_start = patch_mod.read_header(patched)
+        main_text = patch_mod.read_entry(patched, header, data_start, "build/main.js").decode()
+        self.assertIn("pdmaas-patch-inject", main_text)
+        self.assertNotIn("gruvbox-theme-patch", main_text)
+        self.assertNotIn("gpu-raster-patch", main_text)
+        self.assertNotIn("dark-boot-patch", main_text)
+
+    def test_missing_anchor_fails_without_output(self):
+        broken = self.tmp / "broken.asar"
+        build_asar(broken, MAIN.replace(patch_mod.ANCHOR_ENABLE, "// removed anchor"))
+        base = self.tmp / "base.js"
+        result = run(["base-main", "--asar", str(broken), "--out", str(base)])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(base.exists())
+        self.assertEqual(inspect(broken)["state"], "clean")
+
+    def test_cli_state_is_isolated_per_app_dir(self):
+        config = self.tmp / "config"
+        (config / "lib").mkdir(parents=True)
+        (config / "assets").mkdir(parents=True)
+        shutil.copy2(LIB, config / "lib" / "asar_patch.py")
+        shutil.copy2(ROOT / "versions.json", config / "versions.json")
+        for name in ("theme.css", "theme.js", "preload.js", "layout-engine.js", "layout-button.js", "sql-button.js"):
+            (config / "assets" / name).write_text("", encoding="utf-8")
+
+        app1 = self.tmp / "app1"
+        app2 = self.tmp / "app2"
+        for app in (app1, app2):
+            (app / "resources").mkdir(parents=True)
+            build_asar(app / "resources" / "app.asar")
+
+        env = dict(os.environ, PDMAAS_PATCH_HOME=str(config))
+        for app in (app1, app2):
+            result = subprocess.run(
+                ["bash", str(BIN), "apply", "--app-dir", str(app)],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        instances = config / "instances"
+        self.assertEqual(len([p for p in instances.iterdir() if p.is_dir()]), 2)
+        self.assertEqual(inspect(app1 / "resources" / "app.asar")["state"], "patched")
+        self.assertEqual(inspect(app2 / "resources" / "app.asar")["state"], "patched")
+
+        result = subprocess.run(
+            ["bash", str(BIN), "restore", "--app-dir", str(app1)],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(inspect(app1 / "resources" / "app.asar")["state"], "clean")
+        self.assertEqual(inspect(app2 / "resources" / "app.asar")["state"], "patched")
+
+
+if __name__ == "__main__":
+    unittest.main()
