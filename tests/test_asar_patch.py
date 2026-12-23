@@ -224,7 +224,7 @@ class AsarPatchTest(unittest.TestCase):
         (config / "assets").mkdir(parents=True)
         shutil.copy2(LIB, config / "lib" / "asar_patch.py")
         shutil.copy2(ROOT / "versions.json", config / "versions.json")
-        for name in ("theme.css", "theme.js", "preload.js", "layout-engine.js", "layout-button.js", "sql-button.js"):
+        for name in ("theme.css", "theme.js", "preload.js", "layout-engine.js", "layout-button.js", "sql-button.js", "sql-generator.js"):
             (config / "assets" / name).write_text("", encoding="utf-8")
 
         app1 = self.tmp / "app1"
@@ -260,7 +260,7 @@ class AsarPatchTest(unittest.TestCase):
         (config / "assets").mkdir(parents=True)
         shutil.copy2(LIB, config / "lib" / "asar_patch.py")
         shutil.copy2(ROOT / "versions.json", config / "versions.json")
-        for name in ("theme.css", "theme.js", "preload.js", "layout-engine.js", "layout-button.js", "sql-button.js"):
+        for name in ("theme.css", "theme.js", "preload.js", "layout-engine.js", "layout-button.js", "sql-button.js", "sql-generator.js"):
             (config / "assets" / name).write_text("", encoding="utf-8")
 
         home = self.tmp / "home"
@@ -357,7 +357,7 @@ class AsarPatchTest(unittest.TestCase):
         (config / "assets").mkdir(parents=True)
         shutil.copy2(LIB, config / "lib" / "asar_patch.py")
         shutil.copy2(ROOT / "versions.json", config / "versions.json")
-        for name in ("theme.css", "theme.js", "preload.js", "layout-engine.js", "layout-button.js", "sql-button.js"):
+        for name in ("theme.css", "theme.js", "preload.js", "layout-engine.js", "layout-button.js", "sql-button.js", "sql-generator.js"):
             (config / "assets" / name).write_text("", encoding="utf-8")
         app = self.tmp / "app"
         (app / "resources").mkdir(parents=True)

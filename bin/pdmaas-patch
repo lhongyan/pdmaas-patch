@@ -434,7 +434,7 @@ cmd_doctor() {
   echo
   echo "== 补丁资源 =="
   local file missing=0
-  for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js; do
+  for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js sql-generator.js; do
     if [ -f "$ASSETS/$file" ]; then
       echo "  ok: $file"
     else
@@ -486,7 +486,7 @@ cmd_doctor() {
     echo "  存在: $HOME/.local/bin/pdmaas-theme"
     legacy_any=1
   fi
-  for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js; do
+  for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js sql-generator.js; do
     if [ -f "$HOME/.config/PDMaas-Pro/$file" ]; then
       echo "  存在: $HOME/.config/PDMaas-Pro/$file"
       legacy_any=1
@@ -806,7 +806,7 @@ cmd_cleanup_legacy() {
     echo "已删除: $legacy_bin"
     removed=1
   fi
-  for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js; do
+  for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js sql-generator.js; do
     if [ -f "$legacy_dir/$file" ]; then
       rm -f "$legacy_dir/$file"
       echo "已删除: $legacy_dir/$file"

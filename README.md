@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.10.1
+  | bash -s -- --ref v1.11.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -149,7 +149,8 @@ assets/          注入到 ~/.config/pdmaas-patch 的主题和脚本
   theme.js       页面增强、高亮、滚动等逻辑
   preload.js     首屏深色背景
   layout-engine.js / layout-button.js  一键美化
-  sql-button.js  工具条与 SQL 生成
+  sql-generator.js  纯 SQL 生成逻辑（无 DOM 依赖）
+  sql-button.js  工具条、SQL 弹窗和画布数据读取
 bin/pdmaas-patch 管理命令
 lib/asar_patch.py  asar main.js 读写与补丁逻辑（仅依赖 python3）
 versions.json    补丁版本和兼容的 PDMaas 版本
@@ -166,6 +167,7 @@ CONTRIBUTING.md  贡献与开发测试说明
 
 ```bash
 python3 -m unittest discover -s tests -v
+node tests/sql-generator.test.js
 node tests/sql-button.test.js
 bash -n install.sh bin/pdmaas-patch
 ```

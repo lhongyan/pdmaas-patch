@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.11.0] - 2026-12-23
+
+### Changed
+
+- 将纯 SQL 生成逻辑从 `sql-button.js` 拆分到独立模块 `sql-generator.js`（无 DOM 依赖）
+- `sql-button.js` 保留原有导出接口并负责画布读取、工具条和弹窗，降低维护复杂度
+- 安装脚本、资源诊断和 CI 同步包含新模块
+
+### Added
+
+- 新增独立的 `tests/sql-generator.test.js` 模块测试，验证独立加载与兼容导出
+
 ## [1.10.1] - 2026-12-23
 
 ### Fixed

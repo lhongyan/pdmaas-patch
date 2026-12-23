@@ -230,7 +230,7 @@ mkdir -p "$CONFIG_DIR/assets" "$CONFIG_DIR/lib" "$BIN_DIR"
 
 NEED_BACKUP=0
 if [ -d "$CONFIG_DIR/assets" ]; then
-  for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js; do
+  for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js sql-generator.js; do
     if [ -f "$CONFIG_DIR/assets/$file" ] && ! cmp -s "$SRC/assets/$file" "$CONFIG_DIR/assets/$file"; then
       NEED_BACKUP=1
     fi
@@ -250,7 +250,7 @@ if [ "$NEED_BACKUP" = "1" ]; then
       done
 fi
 
-for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js; do
+for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js sql-generator.js; do
   if [ ! -f "$SRC/assets/$file" ]; then
     echo "错误: 缺少资源文件 $SRC/assets/$file" >&2
     exit 1
