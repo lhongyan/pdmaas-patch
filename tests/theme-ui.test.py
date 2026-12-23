@@ -45,8 +45,8 @@ BODY = r'''
 <div class="pdmaas-desgin-components-tab-header">
   <div class="pdmaas-desgin-components-tab-header-list" id="tab-list">
     <span id="t-short" style="width:180px" class="pdmaas-desgin-components-tab-header-item"><span>SQL</span><i class="pdmaas-desgin-components-tab-header-item-close">x</i></span>
-    <span id="t-active" style="width:180px" class="pdmaas-desgin-components-tab-header-item pdmaas-desgin-components-tab-header-item-active"><span>核心调度ER</span><i class="pdmaas-desgin-components-tab-header-item-close">x</i></span>
-    <span id="t-long" style="width:180px" class="pdmaas-desgin-components-tab-header-item"><span>调度扩展-归档监控及其他非常非常长的关系图名称用于测试省略号截断效果</span><i class="pdmaas-desgin-components-tab-header-item-close">x</i></span>
+    <span id="t-active" style="width:180px" class="pdmaas-desgin-components-tab-header-item pdmaas-desgin-components-tab-header-item-active"><span>WWWWWWWWWW</span><i class="pdmaas-desgin-components-tab-header-item-close">x</i></span>
+    <span id="t-long" style="width:180px" class="pdmaas-desgin-components-tab-header-item"><span>WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW</span><i class="pdmaas-desgin-components-tab-header-item-close">x</i></span>
   </div>
   <div id="tab-more" class="pdmaas-desgin-components-tab-header-more">v</div>
 </div>
@@ -157,7 +157,7 @@ def run_browser(css_text):
 
 def assert_ui(result):
     assert 85 <= result['shortW'] <= 91, result['shortW']
-    assert 92 <= result['activeW'] <= 135 and result['activeW'] > result['shortW'], result['activeW']
+    assert 100 <= result['activeW'] <= 210 and result['activeW'] > result['shortW'] + 10, result['activeW']
     assert 238 <= result['longW'] <= 242, result['longW']
     assert result['normalBg'] == 'rgba(0, 0, 0, 0)', result
     assert result['activeBg'] == 'rgb(40, 40, 40)', result
