@@ -196,7 +196,7 @@ def build_test_script(elk_bundled, elk_engine_src, v1_engine_src):
       ok: !!(res.plan && res.plan.engine === 'elk' && res.plan.nodes.length === 36 && res.plan.routes.length === 70),
       through: res.plan ? res.plan.metrics.through : -1,
       nodeOverlaps: res.plan ? res.plan.metrics.nodeOverlaps : -1,
-      hasCurve: !!(res.plan && res.plan.routes.every(r => typeof r.path === 'string' && r.path.startsWith('M')) && res.plan.routes.some(r => r.path.includes('C'))),
+      hasCurve: !!(res.plan && res.plan.routes.every(r => typeof r.path === 'string' && r.path.includes('C'))),
       mainTicks, progressCount
     };
   } finally {
@@ -218,7 +218,7 @@ def build_test_script(elk_bundled, elk_engine_src, v1_engine_src):
     applied: r1.applied && r1.discarded === false,
     batchCalls: fg.batchCalls,
     connectorName: conn0.name,
-    connectorReturnsD: renderedD === e0Path(fg, 0) && renderedD.startsWith('M'),
+    connectorReturnsD: renderedD === e0Path(fg, 0) && renderedD.includes('C'),
     portSwitched: fg.edges.every(e => e.getSource().port.endsWith('_out') && e.getTarget().port.endsWith('_in')),
     positionsChanged: layoutBtn.canvasToken(fg) !== origToken
   };
