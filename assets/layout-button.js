@@ -262,6 +262,7 @@
   }
 
   function install(engine) {
+    let warnedMissingAnchor = false;
     function mount() {
       document.querySelectorAll(selector).forEach(toolbar => {
         const props=canvasProps(toolbar);
@@ -271,6 +272,10 @@
         let bar=customToolbarFor(toolbar, false);
         const existing=(bar && bar.querySelector('.pdmaas-beautify-control')) || toolbar.querySelector('.pdmaas-beautify-control');
         const icon=toolbar.querySelector('.icon-magic-stick');
+        if (!icon && props && !warnedMissingAnchor) {
+          warnedMissingAnchor = true;
+          console.warn('pdmaas-patch: 未找到画布工具条锚点，当前 PDMaas 版本可能不兼容');
+        }
         if (!props || props.readonly || !icon) {
           existing?.remove();
           if (bar && !bar.children.length) bar.remove();

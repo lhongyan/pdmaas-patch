@@ -343,6 +343,32 @@ def cmd_check_patch(args):
     print('PATCH_CURRENT=' + ('1' if same else '0'))
 
 
+def cmd_check(args):
+    header, data_start = read_header(args.asar)
+    main_path, pkg = package_main_path(args.asar, header, data_start)
+    current = read_entry(args.asar, header, data_start, main_path).decode('utf-8')
+    state = detect_state(current)
+    anchors_ok = True
+    error = ''
+    try:
+        apply_patches(strip_patches(current))
+    except Exception as exc:
+        anchors_ok = False
+        error = str(exc)
+    if args.shell:
+        print('APP_VERSION=' + shlex.quote(str(pkg.get('version', ''))))
+        print('ASAR_STATE=' + shlex.quote(state))
+        print('ANCHORS_OK=' + ('1' if anchors_ok else '0'))
+        print('CHECK_ERROR=' + shlex.quote(error))
+    else:
+        print(json.dumps({
+            'version': pkg.get('version', ''),
+            'state': state,
+            'anchorsOk': anchors_ok,
+            'error': error,
+        }, ensure_ascii=False, indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(description='pdmaas-patch asar helper')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -372,6 +398,11 @@ def main():
     p_check = sub.add_parser('check-patch')
     p_check.add_argument('--asar', required=True)
     p_check.set_defaults(func=cmd_check_patch)
+
+    p_compat = sub.add_parser('check')
+    p_compat.add_argument('--asar', required=True)
+    p_compat.add_argument('--shell', action='store_true')
+    p_compat.set_defaults(func=cmd_check)
 
     args = parser.parse_args()
     try:

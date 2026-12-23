@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.0] - 2026-12-23
+
+### Added
+
+- `pdmaas-patch check` 只读预检：版本兼容性、补丁锚点、资源和当前状态
+- `pdmaas-patch apply --dry-run` 和 `restore --dry-run`
+- `pdmaas-patch update`：检查 GitHub 最新版本并自动更新
+- `pdmaas-patch cleanup-legacy`：清理旧版 `pdmaas-theme` 命令和旧主题文件；`--force` 可清理旧 asar 备份
+- GitHub Actions tag 自动发布 Release 附件（补丁包、`.sha256`、`install.sh.sha256`）
+- PDMaas 升级后 `status/check` 给出重新应用补丁的提示
+- 工具条 DOM 锚点缺失时在控制台给出一次明确告警
+
 ## [1.1.0] - 2026-12-23
 
 ### Added

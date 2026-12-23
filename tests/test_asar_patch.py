@@ -122,6 +122,15 @@ class AsarPatchTest(unittest.TestCase):
         self.assertEqual(info["state"], "clean")
         self.assertEqual(info["mainPath"], "build/main.js")
 
+    def test_check_reports_compatibility(self):
+        result = run(["check", "--asar", str(self.asar)])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = json.loads(result.stdout)
+        self.assertEqual(info["version"], "2.3.5")
+        self.assertEqual(info["state"], "clean")
+        self.assertTrue(info["anchorsOk"])
+        self.assertEqual(info["error"], "")
+
     def test_apply_and_restore_roundtrip(self):
         original_hash = hashlib.sha256(self.asar.read_bytes()).hexdigest()
         base = self.tmp / "base.js"
@@ -198,6 +207,9 @@ class AsarPatchTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(base.exists())
         self.assertEqual(inspect(broken)["state"], "clean")
+        check_result = run(["check", "--asar", str(broken)])
+        self.assertEqual(check_result.returncode, 0, check_result.stderr)
+        self.assertFalse(json.loads(check_result.stdout)["anchorsOk"])
 
     def test_cli_state_is_isolated_per_app_dir(self):
         config = self.tmp / "config"

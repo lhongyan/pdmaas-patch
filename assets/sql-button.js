@@ -601,10 +601,17 @@
   }
 
   function install() {
+    let warnedMissingAnchor = false;
     function mount() {
       document.querySelectorAll(selector).forEach(toolbar => {
         const icon = toolbar.querySelector('.icon-magic-stick');
-        if (!icon) return;
+        if (!icon) {
+          if (!warnedMissingAnchor) {
+            warnedMissingAnchor = true;
+            console.warn('pdmaas-patch: 未找到画布工具条锚点，当前 PDMaas 版本可能不兼容');
+          }
+          return;
+        }
         const bar = customToolbarFor(toolbar, true);
         if (!bar) return;
         if (!bar.querySelector('.pdmaas-sql-control')) {

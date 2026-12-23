@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build release artifacts
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          git archive --format=tar.gz --prefix="pdmaas-patch-${VER}/" HEAD -o "dist/pdmaas-patch-${VER}.tar.gz"
+          (cd dist && sha256sum "pdmaas-patch-${VER}.tar.gz" > "pdmaas-patch-${VER}.tar.gz.sha256")
+          cp install.sh dist/install.sh
+          (cd dist && sha256sum install.sh > install.sh.sha256)
+          ls -la dist
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "pdmaas-patch ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi

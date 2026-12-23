@@ -8,25 +8,30 @@ VERSIONS="$CONFIG_DIR/versions.json"
 ASSETS="$CONFIG_DIR/assets"
 APP_DIR="${PDMAAS_APP_DIR:-/opt/PDMaas-Pro}"
 FORCE=0
+DRY_RUN=0
 COMMAND=""
 TMP_ASAR=""
 
 usage() {
   cat <<'EOF'
-用法: pdmaas-patch <apply|restore|status|uninstall|version> [选项]
+用法: pdmaas-patch <apply|check|restore|status|update|cleanup-legacy|uninstall|version> [选项]
 
 选项:
   --app-dir DIR   指定 PDMaas 安装目录（默认 /opt/PDMaas-Pro）
-  --force         忽略版本兼容性检查或回滚保护
+  --force         忽略版本兼容性检查、回滚保护或强制清理旧 asar 备份
+  --dry-run       仅检查不写入（apply 时等价于 check）
   --version       显示补丁版本
   -h, --help      显示帮助
 
 子命令:
-  apply      安装/更新补丁到 app.asar
-  restore    恢复 app.asar 中的原始 main.js
-  status     查看补丁和备份状态
-  uninstall  恢复补丁并删除已安装的补丁资源
-  version    显示补丁版本
+  apply           安装/更新补丁到 app.asar
+  check           只读预检：版本、锚点、补丁状态和资源
+  restore         恢复 app.asar 中的原始 main.js
+  status          查看补丁和备份状态
+  update          检查 GitHub 最新版本并更新补丁
+  cleanup-legacy  清理旧版 pdmaas-theme 命令和配置资源
+  uninstall       恢复补丁并删除已安装的补丁资源
+  version         显示补丁版本
 EOF
 }
 
@@ -43,6 +48,10 @@ while [ $# -gt 0 ]; do
       ;;
     --force)
       FORCE=1
+      shift
+      ;;
+    --dry-run)
+      DRY_RUN=1
       shift
       ;;
     --version|-V)
@@ -224,9 +233,15 @@ cmd_status() {
         echo "提示: 补丁内容有更新，运行 pdmaas-patch apply 可更新"
       fi
       ;;
-    legacy)  echo "补丁状态: 检测到旧版主题补丁（pdmaas-theme）" ;;
+    legacy)
+      echo "补丁状态: 检测到旧版主题补丁（pdmaas-theme）"
+      echo "提示: 运行 pdmaas-patch apply 可迁移到 pdmaas-patch"
+      ;;
     mixed)   echo "补丁状态: 检测到新旧补丁混合，需要重新 apply" ;;
-    clean)   echo "补丁状态: 未安装" ;;
+    clean)
+      echo "补丁状态: 未安装"
+      echo "提示: PDMaas 升级后补丁会失效，可运行 pdmaas-patch apply 重新应用"
+      ;;
     *)       echo "补丁状态: $ASAR_STATE" ;;
   esac
   echo "main.js SHA256: $MAIN_SHA256"
@@ -252,7 +267,62 @@ PY
   fi
 }
 
+cmd_check() {
+  require_runtime
+  eval "$("$PYTHON" "$LIB" check --asar "$ASAR" --shell)"
+  local ok=1
+  echo "PDMaas 版本: $APP_VERSION"
+  echo "app.asar: $ASAR"
+  echo "实例标识: $APP_KEY"
+  echo "补丁状态: $ASAR_STATE"
+  if [ "$ANCHORS_OK" = "1" ]; then
+    echo "锚点兼容: 是"
+  else
+    ok=0
+    echo "锚点兼容: 否"
+    [ -n "$CHECK_ERROR" ] && echo "原因: $CHECK_ERROR"
+  fi
+  if version_supported; then
+    echo "版本兼容: 是"
+  else
+    ok=0
+    echo "版本兼容: 否（当前 $APP_VERSION 不在支持列表）"
+  fi
+  if [ -f "$VERSIONS" ] && [ -d "$ASSETS" ]; then
+    echo "补丁资源: 完整"
+  else
+    ok=0
+    echo "补丁资源: 缺失（请重新运行 install.sh）"
+  fi
+  if [ "$ok" = "1" ]; then
+    case "$ASAR_STATE" in
+      patched)
+        eval "$("$PYTHON" "$LIB" check-patch --asar "$ASAR")"
+        if [ "$PATCH_CURRENT" = "1" ]; then
+          echo "结论: 已安装且为最新，无需操作"
+        else
+          echo "结论: 已安装但补丁内容较旧，可运行 pdmaas-patch apply"
+        fi
+        ;;
+      clean)  echo "结论: 可以安装，运行 pdmaas-patch apply" ;;
+      legacy) echo "结论: 检测到旧版补丁，运行 pdmaas-patch apply 迁移" ;;
+      mixed)  echo "结论: 补丁状态混合，运行 pdmaas-patch apply 修复" ;;
+      *)      echo "结论: 状态 $ASAR_STATE" ;;
+    esac
+  else
+    echo "结论: 当前无法安全应用补丁"
+    if [ "$FORCE" != "1" ]; then
+      exit 1
+    fi
+    echo "提示: 已指定 --force，仍可继续"
+  fi
+}
+
 cmd_apply() {
+  if [ "$DRY_RUN" = "1" ]; then
+    cmd_check
+    return 0
+  fi
   require_runtime
   if [ ! -f "$VERSIONS" ] || [ ! -d "$ASSETS" ]; then
     echo "错误: 补丁资源不完整，请先运行 install.sh" >&2
@@ -355,6 +425,10 @@ PY
     fi
   fi
 
+  if [ "$DRY_RUN" = "1" ]; then
+    echo "[dry-run] 将使用 $ORIGINAL_MAIN 恢复 app.asar"
+    return 0
+  fi
   check_free_space
   TMP_ASAR="$CONFIG_DIR/tmp/app.asar.restore.$$"
   echo ">> 生成恢复后的 app.asar"
@@ -373,6 +447,101 @@ PY
     exit 1
   fi
   echo "已恢复原始 app.asar，重启 PDMaas 后生效。"
+}
+
+cmd_update() {
+  if [ -z "$PYTHON" ] || [ ! -x "$PYTHON" ]; then
+    echo "错误: 需要 python3 才能检查更新" >&2
+    exit 1
+  fi
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "错误: 需要 curl 才能检查更新" >&2
+    exit 1
+  fi
+  local current latest version_json tmp_script
+  current="$(cmd_version)"
+  if ! version_json="$(curl -fsSL --connect-timeout 10 --max-time 30 https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/versions.json)"; then
+    echo "错误: 获取最新版本信息失败" >&2
+    exit 1
+  fi
+  latest="$(printf '%s' "$version_json" | "$PYTHON" -c 'import json,sys; print(json.load(sys.stdin).get("version", ""))' 2>/dev/null || true)"
+  if [ -z "$latest" ]; then
+    echo "错误: 无法解析最新版本信息" >&2
+    exit 1
+  fi
+  echo "当前版本: $current"
+  echo "最新版本: $latest"
+  if ! "$PYTHON" - "$current" "$latest" <<'PY'
+import re, sys
+def parse(value):
+    parts = []
+    for item in re.split(r'[.+-]', value.strip().lstrip('v')):
+        match = re.match(r'\d+', item)
+        parts.append(int(match.group(0)) if match else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts)
+sys.exit(0 if parse(sys.argv[2]) > parse(sys.argv[1]) else 1)
+PY
+  then
+    echo "当前已是最新版本。"
+    return 0
+  fi
+  echo ">> 下载并执行更新"
+  tmp_script="$(mktemp "${TMPDIR:-/tmp}/pdmaas-patch-install.XXXXXX.sh")"
+  if ! curl -fsSL --connect-timeout 15 --max-time 60 https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh -o "$tmp_script"; then
+    rm -f "$tmp_script"
+    echo "错误: 下载安装脚本失败" >&2
+    exit 1
+  fi
+  local update_args=(--app-dir "$APP_DIR")
+  [ "$FORCE" = "1" ] && update_args+=(--force)
+  if bash "$tmp_script" "${update_args[@]}"; then
+    rm -f "$tmp_script"
+    echo "更新完成，重启 PDMaas 后生效。"
+  else
+    rm -f "$tmp_script"
+    echo "错误: 更新失败" >&2
+    exit 1
+  fi
+}
+
+cmd_cleanup_legacy() {
+  local removed=0
+  local file
+  local legacy_bin="$HOME/.local/bin/pdmaas-theme"
+  local legacy_dir="$HOME/.config/PDMaas-Pro"
+  if [ -f "$legacy_bin" ]; then
+    rm -f "$legacy_bin"
+    echo "已删除: $legacy_bin"
+    removed=1
+  fi
+  for file in theme.css theme.js preload.js layout-engine.js layout-button.js sql-button.js; do
+    if [ -f "$legacy_dir/$file" ]; then
+      rm -f "$legacy_dir/$file"
+      echo "已删除: $legacy_dir/$file"
+      removed=1
+    fi
+  done
+  if [ "$FORCE" = "1" ]; then
+    local legacy_asar_backup="$APP_DIR/resources/app.asar.bak-gruvbox"
+    if [ -f "$legacy_asar_backup" ]; then
+      if [ -w "$legacy_asar_backup" ] && [ -w "$(dirname "$legacy_asar_backup")" ]; then
+        rm -f "$legacy_asar_backup"
+      else
+        sudo rm -f "$legacy_asar_backup"
+      fi
+      echo "已删除旧 asar 备份: $legacy_asar_backup"
+      removed=1
+    fi
+  fi
+  if [ "$removed" = "0" ]; then
+    echo "未发现需要清理的旧版资源"
+  fi
+  echo "注意: 未删除 $legacy_dir 下的 PDMaas 用户数据或其他备份文件。"
+  if [ "$FORCE" != "1" ] && [ -f "$APP_DIR/resources/app.asar.bak-gruvbox" ]; then
+    echo "提示: 如需删除旧 asar 备份，可运行 pdmaas-patch cleanup-legacy --force"
+  fi
 }
 
 cmd_uninstall() {
@@ -394,10 +563,13 @@ cmd_uninstall() {
 }
 
 case "$COMMAND" in
-  apply)     cmd_apply ;;
-  restore)   cmd_restore ;;
-  status)    cmd_status ;;
-  uninstall) cmd_uninstall ;;
+  apply)          cmd_apply ;;
+  check)          cmd_check ;;
+  restore)        cmd_restore ;;
+  status)         cmd_status ;;
+  update)         cmd_update ;;
+  cleanup-legacy) cmd_cleanup_legacy ;;
+  uninstall)      cmd_uninstall ;;
   version)
     if [ -z "$PYTHON" ] || [ ! -x "$PYTHON" ]; then
       echo "错误: 需要 python3 才能读取版本信息" >&2
