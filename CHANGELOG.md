@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1] - 2026-12-23
+
+### Fixed
+
+- `update` 在 Raw GitHub 不可用时回退 jsDelivr 镜像，避免更新检查被网络超时卡住
+- README 增加 jsDelivr 安装命令
+
 ## [1.3.0] - 2026-12-23
 
 ### Added

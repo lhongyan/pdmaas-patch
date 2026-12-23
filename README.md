@@ -10,6 +10,12 @@ PDMaas 界面增强补丁：Gruvbox 深色主题、画布一键美化、字段/�
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh | bash
 ```
 
+如果 Raw GitHub 访问不稳定，可使用 jsDelivr 镜像：
+
+```bash
+curl -fsSL https://cdn.jsdelivr.net/gh/lhongyan/pdmaas-patch@main/install.sh | bash
+```
+
 ### 先下载再执行（推荐，便于检查脚本）
 
 ```bash
@@ -27,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.3.0
+  | bash -s -- --ref v1.3.1
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \

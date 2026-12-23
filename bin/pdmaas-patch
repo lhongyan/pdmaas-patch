@@ -599,7 +599,16 @@ cmd_update() {
   fi
   local current latest version_json tmp_script
   current="$(cmd_version)"
-  if ! version_json="$(curl -fsSL --connect-timeout 10 --max-time 30 https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/versions.json)"; then
+  version_json=""
+  for url in \
+    "https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/versions.json" \
+    "https://cdn.jsdelivr.net/gh/lhongyan/pdmaas-patch@main/versions.json"; do
+    if version_json="$(curl -fsSL --connect-timeout 8 --max-time 20 "$url")"; then
+      break
+    fi
+    version_json=""
+  done
+  if [ -z "$version_json" ]; then
     echo "错误: 获取最新版本信息失败" >&2
     exit 1
   fi
@@ -648,7 +657,16 @@ PY
   fi
   echo ">> 下载并执行更新"
   tmp_script="$(mktemp "${TMPDIR:-/tmp}/pdmaas-patch-install.XXXXXX.sh")"
-  if ! curl -fsSL --connect-timeout 15 --max-time 60 https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh -o "$tmp_script"; then
+  local script_ok=0
+  for url in \
+    "https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh" \
+    "https://cdn.jsdelivr.net/gh/lhongyan/pdmaas-patch@main/install.sh"; do
+    if curl -fsSL --connect-timeout 10 --max-time 30 "$url" -o "$tmp_script"; then
+      script_ok=1
+      break
+    fi
+  done
+  if [ "$script_ok" != "1" ]; then
     rm -f "$tmp_script"
     echo "错误: 下载安装脚本失败" >&2
     exit 1
