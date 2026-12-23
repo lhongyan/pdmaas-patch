@@ -108,4 +108,32 @@ assert.ok(!skipped.sql.includes('t3.'));
 assert.strictEqual(skipped.tables.length, 2);
 assert.ok(skipped.warnings.some(w => w.includes('跳过') && w.includes('unrelated')));
 
+// SELECT with WHERE by key
+const q = gen.generateStatements('query', [keyed], { whereKey: true, keyId: ukCode.id }).sql;
+assert.strictEqual(q, 'SELECT * FROM t_keyed\nWHERE code = ?;');
+assert.ok(gen.generateStatements('query', [keyed]).sql.indexOf('WHERE') === -1);
+
+// INSERT required-only mode
+const mixed = {
+  id: 'mix', defKey: 't_mix',
+  fields: [
+    { id: 'mf1', defKey: 'id', primaryKey: 1, autoIncrement: 1, notNull: 1 },
+    { id: 'mf2', defKey: 'required_col', primaryKey: 0, notNull: 1 },
+    { id: 'mf3', defKey: 'optional_col', primaryKey: 0, notNull: 0 },
+    { id: 'mf4', defKey: 'with_default', primaryKey: 0, notNull: 0, defaultValue: '7', baseDataType: 'INT' }
+  ],
+  indexes: []
+};
+assert.strictEqual(
+  gen.generateStatements('insert', [mixed], { insertMode: 'required' }).sql,
+  'INSERT INTO t_mix\n  (required_col, with_default)\nVALUES\n  (?, 7);'
+);
+assert.ok(gen.generateStatements('insert', [mixed]).sql.includes('optional_col'));
+
+// LIMIT for select
+const limited = gen.generateSelectSql({ tables: [t1], relations: [], drivingTableId: 't1', limit: 50 });
+assert.ok(limited.sql.endsWith('LIMIT 50;'));
+const noLimit = gen.generateSelectSql({ tables: [t1], relations: [], drivingTableId: 't1', limit: 0 });
+assert.ok(!noLimit.sql.includes('LIMIT'));
+
 console.log('sql-generator tests passed');

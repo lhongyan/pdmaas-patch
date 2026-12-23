@@ -398,10 +398,27 @@
       render();
     });
     skipLabel.append(skipCheck, document.createTextNode('跳过无关联表'));
+    const limitLabel = document.createElement('label');
+    limitLabel.className = 'pdmaas-sql-related';
+    limitLabel.append(document.createTextNode('LIMIT'));
+    const limitSelect = document.createElement('select');
+    limitSelect.className = 'pdmaas-sql-option-select pdmaas-sql-limit-select';
+    for (const n of [0, 10, 50, 100, 500, 1000]) {
+      const opt = document.createElement('option');
+      opt.value = String(n);
+      opt.textContent = n === 0 ? '不限' : String(n);
+      limitSelect.appendChild(opt);
+    }
+    sqlState.limit = 0;
+    limitSelect.addEventListener('change', () => {
+      sqlState.limit = Number(limitSelect.value);
+      render();
+    });
+    limitLabel.appendChild(limitSelect);
     const count = document.createElement('span');
     count.className = 'pdmaas-sql-count';
     count.textContent = `已选 ${selection.selectedTables.length} 张表`;
-    controls.append(driverLabel, driverSelect, relatedLabel, schemaLabel, quoteLabel, joinLabel, skipLabel, count);
+    controls.append(driverLabel, driverSelect, relatedLabel, schemaLabel, quoteLabel, joinLabel, skipLabel, limitLabel, count);
 
     const warning = document.createElement('div');
     warning.className = 'pdmaas-sql-warning';
@@ -441,7 +458,8 @@
         schema: sqlState.schema,
         quote: sqlState.quote,
         joinType: sqlState.joinType,
-        skipUnrelated: sqlState.skipUnrelated
+        skipUnrelated: sqlState.skipUnrelated,
+        limit: sqlState.limit
       });
       sqlBox.value = result.sql;
       if (result.warnings.length) {
@@ -480,6 +498,8 @@
     const state = loadSqlOptions();
     state.keyId = '';
     state.batchRows = 1;
+    state.whereKey = false;
+    state.insertMode = 'all';
     closeModal();
     const overlay = document.createElement('div');
     overlay.id = 'pdmaas-sql-modal';
@@ -513,6 +533,7 @@
     const controls = document.createElement('div');
     controls.className = 'pdmaas-sql-controls';
     let hasControls = false;
+    let keyLabelEl = null;
     if (config.showKey && Array.isArray(config.keyOptions) && config.keyOptions.length) {
       const keyLabel = document.createElement('label');
       keyLabel.className = 'pdmaas-sql-related';
@@ -536,6 +557,42 @@
       });
       keyLabel.appendChild(keySelect);
       controls.appendChild(keyLabel);
+      keyLabelEl = keyLabel;
+      hasControls = true;
+    }
+    if (config.showWhere) {
+      const whereLabel = document.createElement('label');
+      whereLabel.className = 'pdmaas-sql-related';
+      const whereCheck = document.createElement('input');
+      whereCheck.type = 'checkbox';
+      whereCheck.className = 'pdmaas-sql-related-check';
+      whereCheck.checked = false;
+      whereCheck.addEventListener('change', () => {
+        state.whereKey = whereCheck.checked;
+        render();
+      });
+      whereLabel.append(whereCheck, document.createTextNode('按定位键加 WHERE'));
+      controls.appendChild(whereLabel);
+      hasControls = true;
+    }
+    if (config.showInsertMode) {
+      const modeLabel = document.createElement('label');
+      modeLabel.className = 'pdmaas-sql-related';
+      modeLabel.append(document.createTextNode('字段范围'));
+      const modeSelect = document.createElement('select');
+      modeSelect.className = 'pdmaas-sql-option-select pdmaas-sql-insert-mode-select';
+      for (const pair of [['all', '全部可用字段'], ['required', '仅非空/带默认值']]) {
+        const opt = document.createElement('option');
+        opt.value = pair[0];
+        opt.textContent = pair[1];
+        modeSelect.appendChild(opt);
+      }
+      modeSelect.addEventListener('change', () => {
+        state.insertMode = modeSelect.value;
+        render();
+      });
+      modeLabel.appendChild(modeSelect);
+      controls.appendChild(modeLabel);
       hasControls = true;
     }
     if (config.showBatch) {
@@ -713,6 +770,9 @@
     currentModal = overlay;
 
     function render() {
+      if (keyLabelEl) {
+        keyLabelEl.style.display = (config.keyOnlyWhenWhere ? state.whereKey : true) ? '' : 'none';
+      }
       const result = config.render ? config.render(state) : config;
       sqlBox.value = result.sql || '';
       note.hidden = !result.note;
@@ -1006,7 +1066,7 @@
               }
               status.hidden = true;
               const suffix = tables.length === 1 ? tables[0].defKey : tables[0].defKey + ' 等 ' + tables.length + ' 张表';
-              const keyOptions = (def.kind === 'delete' || def.kind === 'update') ? listRowKeys(tables[0]) : [];
+              const keyOptions = (def.kind === 'query' || def.kind === 'delete' || def.kind === 'update') ? listRowKeys(tables[0]) : [];
               const fieldOptions = (tables.length === 1 && (def.kind === 'insert' || def.kind === 'update'))
                 ? (tables[0].fields || [])
                   .filter(f => f && f.defKey && !(Number(f.autoIncrement) === 1 || f.autoIncrement === true))
@@ -1020,8 +1080,11 @@
                 showSchema: true,
                 showPlaceholder: def.kind !== 'query',
                 showQuote: true,
-                showKey: tables.length === 1 && keyOptions.length > 1,
+                showKey: tables.length === 1 && keyOptions.length > (def.kind === 'query' ? 0 : 1),
                 keyOptions,
+                keyOnlyWhenWhere: def.kind === 'query',
+                showWhere: def.kind === 'query',
+                showInsertMode: def.kind === 'insert',
                 showFields: fieldOptions.length > 0,
                 fieldOptions,
                 showBatch: def.kind === 'insert',

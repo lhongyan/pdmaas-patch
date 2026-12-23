@@ -127,7 +127,17 @@
   }
 
   function generateQuerySql(table, options) {
-    return { sql: 'SELECT * FROM ' + sqlTableRef(table, options) + ';', warnings: [], note: '' };
+    let sql = 'SELECT * FROM ' + sqlTableRef(table, options);
+    if (options && options.whereKey) {
+      const key = resolveRowKey(table, options);
+      if (key) {
+        const where = key.fields.map(f => sqlColumn(f, options) + ' = ' + sqlPlaceholder(f, options)).join(' AND ');
+        sql += '\nWHERE ' + where;
+        return { sql: sql + ';', warnings: [], note: keyNote(key) };
+      }
+      return { sql: sql + ';', warnings: ['表 ' + table.defKey + ' 无主键或唯一索引，已生成无条件查询'], note: '' };
+    }
+    return { sql: sql + ';', warnings: [], note: '' };
   }
 
   function generateDeleteSql(table, options) {
@@ -165,8 +175,14 @@
   }
 
   function generateInsertSql(table, options) {
-    const baseFields = (table.fields || []).filter(f => f && f.defKey && !isAutoIncrement(f));
+    let baseFields = (table.fields || []).filter(f => f && f.defKey && !isAutoIncrement(f));
     if (!baseFields.length) return { sql: '', warnings: ['表 ' + table.defKey + ' 没有可插入字段，无法生成插入语句'], note: '' };
+    if (options && options.insertMode === 'required') {
+      baseFields = baseFields.filter(f => Number(f.notNull) === 1 || formatDefaultValue(f) !== null);
+      if (!baseFields.length) {
+        return { sql: '', warnings: ['表 ' + table.defKey + ' 没有非空或带默认值的可插入字段'], note: '' };
+      }
+    }
     const fields = filterSelectedFields(baseFields, options);
     if (!fields.length) return { sql: '', warnings: ['表 ' + table.defKey + ' 未选择要插入的字段，请至少选择一个字段'], note: '' };
     const columns = [];
@@ -309,6 +325,8 @@
       if (j.cross) sql += '\nCROSS JOIN ' + tableRef(t);
       else sql += '\n' + joinClause + ' ' + tableRef(t) + '\n  ON ' + j.condition;
     }
+    const limit = Number(input.limit);
+    if (Number.isInteger(limit) && limit > 0 && limit <= 100000) sql += '\nLIMIT ' + limit;
     sql += ';';
     return {
       sql,
