@@ -431,23 +431,64 @@
   /* 选中节点时，高亮所有关联连线，并高亮连线两端对应的字段行 */
   var linkedFieldRows = [], linkedEdgeEls = [], linkedFieldTimer = null;
   var flowOverlays = new Map(), dragActive = false;
-  var pendingRoots = new Set(), pendingInlineTimer = null;
+  var pendingRoots = [], pendingRootSet = new Set(), pendingInlineTimer = null, inlineChunkFrame = null;
+
+  function addPendingInlineRoot(node) {
+    if (!node || node.nodeType !== 1 || pendingRootSet.has(node)) return;
+    pendingRootSet.add(node);
+    pendingRoots.push(node);
+  }
+
+  function pruneCoveredPendingRoots() {
+    if (pendingRoots.length < 2) return;
+    var keep = [];
+    for (var i = 0; i < pendingRoots.length; i++) {
+      var root = pendingRoots[i], covered = false;
+      for (var parent = root && root.parentNode; parent && parent !== document; parent = parent.parentNode) {
+        if (pendingRootSet.has(parent)) { covered = true; break; }
+      }
+      if (covered) pendingRootSet.delete(root);
+      else keep.push(root);
+    }
+    pendingRoots = keep;
+  }
+
+  function scheduleInlineFrame() {
+    if (inlineChunkFrame || dragActive || !pendingRoots.length) return;
+    if (typeof requestAnimationFrame === 'function') {
+      inlineChunkFrame = requestAnimationFrame(runInlineChunk);
+    } else {
+      inlineChunkFrame = setTimeout(runInlineChunk, 0);
+    }
+  }
+
+  function runInlineChunk() {
+    inlineChunkFrame = null;
+    if (dragActive) return;
+    pruneCoveredPendingRoots();
+    var start = performance.now();
+    var count = 0, ran = false;
+    while (pendingRoots.length && count < 4) {
+      var root = pendingRoots.shift();
+      pendingRootSet.delete(root);
+      if (!root || !root.isConnected) continue;
+      rewriteInline(root, true);
+      count++;
+      ran = true;
+      if (performance.now() - start >= 8) break;
+    }
+    if (pendingRoots.length) scheduleInlineFrame();
+    else if (ran) scheduleLinkedFields(false);
+  }
 
   function flushIncrementalInline() {
     if (pendingInlineTimer) {
       clearTimeout(pendingInlineTimer);
       pendingInlineTimer = null;
     }
-    if (dragActive || !pendingRoots.size) return;
-    var roots = Array.from(pendingRoots);
-    pendingRoots.clear();
-    var ran = false;
-    roots.forEach(function (root) {
-      if (!root || !root.isConnected) return;
-      rewriteInline(root, true);
-      ran = true;
-    });
-    if (ran) scheduleLinkedFields();
+    if (dragActive) return;
+    pruneCoveredPendingRoots();
+    scheduleInlineFrame();
   }
 
   function scheduleIncrementalInline() {
@@ -525,6 +566,14 @@
 
   var lastLinkSig = '', pendingLinkForce = false;
 
+  function endpointInfo(end) {
+    if (!end) return { cell: '', port: '' };
+    return {
+      cell: end.cell != null ? String(end.cell) : '',
+      port: end.port != null ? String(end.port) : (end.originPort != null ? String(end.originPort) : '')
+    };
+  }
+
   function refreshLinkedFields() {
     var force = pendingLinkForce;
     pendingLinkForce = false;
@@ -545,7 +594,42 @@
       }
     }
 
-    var sig = selectedIds.slice().sort().join(',') + '|' + selDom.length + '|' + (flowEnabled ? '1' : '0');
+    var nodes = g && g.getNodes ? g.getNodes() : [];
+    var edges = g && g.getEdges ? g.getEdges() : [];
+    var nodeById = new Map();
+    for (var i = 0; i < nodes.length; i++) nodeById.set(String(nodes[i].id), nodes[i]);
+    if (!selectedIds.length && selDom.length) {
+      // 仅在拿不到模型选区时回退到 DOM 匹配，且只针对选中的 DOM 节点
+      for (var ni = 0; ni < nodes.length; ni++) {
+        var nd = viewContainer(g, nodes[ni]);
+        if (nd && Array.prototype.indexOf.call(selDom, nd) !== -1) selectedIds.push(String(nodes[ni].id));
+      }
+    }
+
+    var selectedSet = new Set(selectedIds);
+    var neededNodeModels = new Map();
+    selectedIds.forEach(function (id) { if (nodeById.has(id)) neededNodeModels.set(id, nodeById.get(id)); });
+    var modelItems = [];
+    for (var e = 0; e < edges.length; e++) {
+      var em = edges[e];
+      var src = em.getSource ? em.getSource() : null;
+      var tgt = em.getTarget ? em.getTarget() : null;
+      if (!src || !tgt) continue;
+      var sc = src.cell != null ? String(src.cell) : '', tc = tgt.cell != null ? String(tgt.cell) : '';
+      if (!selectedSet.has(sc) && !selectedSet.has(tc)) continue;
+      var si = endpointInfo(src), ti = endpointInfo(tgt);
+      modelItems.push({ m: em, s: si, t: ti });
+      if (si.cell && nodeById.has(si.cell)) neededNodeModels.set(si.cell, nodeById.get(si.cell));
+      if (ti.cell && nodeById.has(ti.cell)) neededNodeModels.set(ti.cell, nodeById.get(ti.cell));
+    }
+
+    var sigParts = [];
+    for (var mi = 0; mi < modelItems.length; mi++) {
+      var mit = modelItems[mi];
+      var verts = mit.m.getVertices ? mit.m.getVertices() : null;
+      sigParts.push(mit.m.id + '@' + mit.s.port + '>' + mit.t.port + ':' + JSON.stringify(verts || []));
+    }
+    var sig = selectedIds.slice().sort().join(',') + '|' + selDom.length + '|' + (flowEnabled ? '1' : '0') + '|' + sigParts.sort().join(';');
     try {
       var tr = g && g.translate && g.translate();
       var sc = g && g.scale && g.scale();
@@ -555,51 +639,36 @@
     if (!force && sig === lastLinkSig) return;
     lastLinkSig = sig;
 
-    var nodes = g && g.getNodes ? g.getNodes() : [];
-    var edges = g && g.getEdges ? g.getEdges() : [];
-    var edgeDomById = new Map(), domNodeToId = new Map();
-    for (var i = 0; i < nodes.length; i++) {
-      var el = viewContainer(g, nodes[i]);
-      if (el) domNodeToId.set(el, String(nodes[i].id));
-    }
-    for (var e = 0; e < edges.length; e++) {
-      var edgeEl = viewContainer(g, edges[e]);
-      if (edgeEl) edgeDomById.set(String(edges[e].id), edgeEl);
-    }
-    if (!selectedIds.length && selDom.length) {
-      for (var sd2 = 0; sd2 < selDom.length; sd2++) {
-        var mappedId = domNodeToId.get(selDom[sd2]);
-        if (mappedId) selectedIds.push(String(mappedId));
-      }
-    }
-
     var keepFlow = new Set();
     var nextRowSet = new Set(), nextEdgeList = [], overlayPlan = [];
 
     if (selectedIds.length) {
-      var selectedSet = new Set(selectedIds);
-      var portEls = graphRoot.querySelectorAll('.x6-port-body');
+      // 只查询关联节点与关联边的视图，不扫描整张图
       var portByKey = new Map();
-      for (var p = 0; p < portEls.length; p++) {
-        var pid = portEls[p].getAttribute('port');
-        if (pid) portByKey.set(pid, portEls[p]);
+      neededNodeModels.forEach(function (nodeModel, nodeId) {
+        var nodeEl = viewContainer(g, nodeModel);
+        if (!nodeEl) return;
+        var localPorts = nodeEl.querySelectorAll('.x6-port-body');
+        for (var p = 0; p < localPorts.length; p++) {
+          var pid = localPorts[p].getAttribute('port');
+          if (pid) portByKey.set(nodeId + '|' + pid, localPorts[p]);
+        }
+      });
+
+      var connectedItems = [];
+      for (var ci = 0; ci < modelItems.length; ci++) {
+        var mit2 = modelItems[ci];
+        var sp = mit2.s.port ? portByKey.get(mit2.s.cell + '|' + mit2.s.port) : null;
+        var tp = mit2.t.port ? portByKey.get(mit2.t.cell + '|' + mit2.t.port) : null;
+        var edgeDom = viewContainer(g, mit2.m);
+        connectedItems.push({ edgeDom: edgeDom, id: mit2.m.id, ports: [sp, tp] });
       }
 
       // 第一阶段：只读 DOM，收集端口位置与候选字段行矩形，期间不改任何 class 或节点
       var portY = new Map(), neededPortEls = new Set();
-      var connectedItems = [];
-      for (var m = 0; m < edges.length; m++) {
-        var em = edges[m];
-        var src = em.getSource ? em.getSource() : null;
-        var tgt = em.getTarget ? em.getTarget() : null;
-        if (!src || !tgt) continue;
-        if (!selectedSet.has(String(src.cell)) && !selectedSet.has(String(tgt.cell))) continue;
-        var sp = src.port != null ? portByKey.get(String(src.port)) : null;
-        var tp = tgt.port != null ? portByKey.get(String(tgt.port)) : null;
-        connectedItems.push({ m: em, ports: [sp, tp] });
-        if (sp) neededPortEls.add(sp);
-        if (tp) neededPortEls.add(tp);
-      }
+      connectedItems.forEach(function (item) {
+        item.ports.forEach(function (pe) { if (pe) neededPortEls.add(pe); });
+      });
       neededPortEls.forEach(function (pe) {
         var r = pe.getBoundingClientRect();
         portY.set(pe, { y: r.top + r.height / 2, nodeEl: pe.closest ? pe.closest('g.x6-node') : null });
@@ -620,9 +689,9 @@
         return list;
       }
 
-      for (var ci = 0; ci < connectedItems.length; ci++) {
-        var item = connectedItems[ci];
-        var edgeDom = edgeDomById.get(String(item.m.id));
+      for (var ii = 0; ii < connectedItems.length; ii++) {
+        var item = connectedItems[ii];
+        var edgeDom = item.edgeDom;
         if (edgeDom) {
           nextEdgeList.push(edgeDom);
           if (flowEnabled) {
@@ -790,7 +859,7 @@
         if (n.nodeType !== 1) continue;
         if (n.classList && n.classList.contains('g-er-flow-overlay')) continue;
         if (n.nodeName === 'STYLE' || n.nodeName === 'LINK') sheetHit = true;
-        else pendingRoots.add(n);
+        else addPendingInlineRoot(n);
         if (n.matches && n.matches('[class*="homeModel-right-recent"]')) homeHit = true;
         else if (n.querySelector && n.querySelector('[class*="homeModel-right-recent"]')) homeHit = true;
       }
@@ -803,6 +872,6 @@
       }, 100);
     }
     if (homeHit) scheduleHomeDecorations();
-    if (pendingRoots.size) scheduleIncrementalInline();
+    if (pendingRoots.length) scheduleIncrementalInline();
   }).observe(document.documentElement, { childList: true, subtree: true });
 })();

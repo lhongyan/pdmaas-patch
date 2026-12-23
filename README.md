@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.18.0
+  | bash -s -- --ref v1.19.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -95,7 +95,7 @@ pdmaas-patch install-launcher --desktop --replace-existing
 - INSERT 支持一次生成 1/2/5/10/20/50 行批量 VALUES，并支持“仅非空/带默认值”字段范围模式
 - 新增建表语句按钮：生成包含字段、默认值、注释、主键、普通/唯一索引的 MySQL CREATE TABLE
 - 工具条末尾有设置按钮：可单独显示/隐藏功能按钮，配置 SQL 默认选项、关联流光开关或恢复默认
-- 画布性能优化：高亮按端口 ID 直查、跳过未变化选区重复计算、拖拽/滚轮缩放自动暂停流光与阴影、颜色映射索引缓存
+- 画布性能优化：高亮只查关联子图并按节点隔离端口、跳过未变化选区重复计算、拖拽/滚轮缩放暂停流光与阴影且松手后样式处理分帧执行、颜色映射索引缓存
 
 ## 命令
 
