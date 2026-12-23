@@ -554,9 +554,21 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
 }
 .pdmaas-desgin-components-tab-header-list {
   background-color: #1d2021 !important;
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+}
+.pdmaas-desgin-components-tab-header-list::-webkit-scrollbar {
+  display: none !important;
 }
 .pdmaas-desgin-components-tab-header-item,
 .pdmaas-desgin-components-tab-header-item-active {
+  width: auto !important;
+  min-width: 88px !important;
+  max-width: 240px !important;
+  box-sizing: border-box !important;
+  padding: 3px 26px 3px 10px !important;
+  justify-content: flex-start !important;
+  transition: background-color .15s !important;
   background-color: transparent !important;
   color: #bdae93 !important;
   border-radius: 0 !important;
@@ -577,7 +589,8 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
 }
 .pdmaas-desgin-components-tab-header-item > span {
   display: block !important;
-  flex: 1 1 auto !important;
+  flex: 0 1 auto !important;
+  margin-right: 0 !important;
   min-width: 0 !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
