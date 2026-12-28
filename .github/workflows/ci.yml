@@ -46,3 +46,5 @@ jobs:
           node tests/sql-generator.test.js
           node tests/sql-button.test.js
           node tests/canvas-selection.test.js
+          node tests/code-link.test.js
+          node tests/canvas-guard.test.js

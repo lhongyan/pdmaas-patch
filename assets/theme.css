@@ -1337,3 +1337,130 @@ g.x6-cell.x6-edge.g-er-linked-edge path.g-er-flow-overlay {
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
 }
+
+/* 代码关联（业务/代码级关联连线） */
+.pdmaas-code-link-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0;
+}
+
+.pdmaas-code-link-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background-color: transparent;
+  color: var(--g-fg);
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+}
+
+.pdmaas-code-link-btn svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.pdmaas-code-link-btn:hover,
+.pdmaas-code-link-btn:focus-visible {
+  background-color: var(--g-bg2);
+  color: #d3869b;
+  box-shadow: 0 0 0 1px rgba(211, 134, 155, .4);
+}
+
+.pdmaas-code-link-btn.pdmaas-code-link-active {
+  background-color: rgba(211, 134, 155, .18);
+  color: #d3869b;
+  box-shadow: 0 0 0 1px rgba(211, 134, 155, .65);
+}
+
+.pdmaas-code-link-btn[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 20;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  padding: 5px 8px;
+  border: 1px solid var(--g-border);
+  border-radius: 4px;
+  background-color: #1d2021;
+  color: var(--g-fg);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  width: max-content;
+  max-width: 320px;
+  text-align: left;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .45);
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 3px);
+  transition: opacity .12s ease, transform .12s ease, visibility .12s;
+  pointer-events: none;
+}
+
+.pdmaas-code-link-btn[data-tip]:hover::after,
+.pdmaas-code-link-btn[data-tip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.pdmaas-custom-toolbar.pdmaas-code-link-busy-hint button::after {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+.pdmaas-code-link-hint {
+  position: absolute;
+  right: 10px;
+  bottom: 110px;
+  z-index: 5;
+  max-width: min(760px, calc(100% - 20px));
+  padding: 7px 12px;
+  border: 1px solid rgba(211, 134, 155, .55);
+  border-radius: 5px;
+  background: rgba(29, 32, 33, .96);
+  color: var(--g-fg);
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .42);
+  pointer-events: none;
+}
+
+.pdmaas-code-link-hint[hidden] {
+  display: none !important;
+}
+
+.pdmaas-code-link-hint-warn {
+  border-color: rgba(254, 128, 25, .7);
+  color: #fe8019;
+}
+
+.pdmaas-code-link-mode .x6-node foreignObject,
+.pdmaas-code-link-mode .x6-node foreignObject div {
+  cursor: crosshair;
+}
+
+.pdmaas-code-link-mode .x6-edge {
+  cursor: pointer;
+}
+
+.g-code-link-pick-hover {
+  background-color: rgba(211, 134, 155, .24) !important;
+  border-radius: 3px;
+}

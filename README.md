@@ -1,6 +1,6 @@
 # pdmaas-patch
 
-PDMaas 界面增强补丁：Gruvbox 深色主题、画布一键美化、字段/连线高亮、独立图标工具条、SQL 生成辅助。
+PDMaas 界面增强补丁：Gruvbox 深色主题、画布一键美化、字段/连线高亮、代码关联连线、独立图标工具条、SQL 生成辅助。
 
 ## 安装
 
@@ -33,7 +33,7 @@ bash /tmp/pdmaas-patch-install.sh
 ```bash
 # 安装并自动校验 Release 附件的 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
-  | bash -s -- --ref v1.22.0
+  | bash -s -- --ref v1.23.0
 
 # 或手动指定压缩包 SHA256
 curl -fsSL https://raw.githubusercontent.com/lhongyan/pdmaas-patch/main/install.sh \
@@ -154,6 +154,8 @@ assets/          注入到 ~/.config/pdmaas-patch 的主题和脚本
   layout-engine.js / layout-button.js  一键美化
   sql-generator.js  纯 SQL 生成逻辑（无 DOM 依赖）
   sql-button.js  工具条、SQL 弹窗和画布数据读取
+  code-link.js   代码关联连线（无数据库外键的代码级字段连线，点线+开放箭头，随 cellsData 持久化）
+  canvas-guard.js 画布渲染守卫（自愈非数组标签与 X6 异步渲染队列卡死）
 bin/pdmaas-patch 管理命令
 lib/asar_patch.py  asar main.js 读写与补丁逻辑（仅依赖 python3）
 versions.json    补丁版本和兼容的 PDMaas 版本

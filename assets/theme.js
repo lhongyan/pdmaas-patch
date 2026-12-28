@@ -820,6 +820,14 @@
 
   try {
     if (typeof require === 'function') {
+      var guardDir = require('path').join(require('os').homedir(), '.config', 'pdmaas-patch', 'assets');
+      require(require('path').join(guardDir, 'canvas-guard.js')).install();
+    }
+  } catch (error) {
+    console.warn('PDMaas 画布渲染守卫加载失败', error);
+  }
+  try {
+    if (typeof require === 'function') {
       var themeDir = require('path').join(require('os').homedir(), '.config', 'pdmaas-patch', 'assets');
       var layoutEngine = require(require('path').join(themeDir, 'layout-engine.js'));
       require(require('path').join(themeDir, 'layout-button.js')).install(layoutEngine);
@@ -834,6 +842,14 @@
     }
   } catch (error) {
     console.warn('PDMaas 生成SQL加载失败', error);
+  }
+  try {
+    if (typeof require === 'function') {
+      var codeLinkDir = require('path').join(require('os').homedir(), '.config', 'pdmaas-patch', 'assets');
+      require(require('path').join(codeLinkDir, 'code-link.js')).install();
+    }
+  } catch (error) {
+    console.warn('PDMaas 代码关联加载失败', error);
   }
 
   /* 懒加载样式表重写 + 动态插入节点（x6 画布渲染的实体框）的内联样式重写 */

@@ -290,4 +290,144 @@ function makeCase(n, m) {
     }
   }
 
+  // Regression: nodes taller than ALL_CURVE_BASE_H (e.g. expanded 52-field tables in 07-归档监控及其他)
+  // must not overlap each other after arrange, and metrics.minGap must reflect real node separation.
+  function assertNoNodeOverlap(plan, label, minExpectedGap = 16) {
+    const ns = plan.nodes;
+    let minGap = Infinity;
+    for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {
+      const a = ns[i], b = ns[j];
+      const dx = Math.max(a.x - (b.x + b.width), b.x - (a.x + a.width));
+      const dy = Math.max(a.y - (b.y + b.height), b.y - (a.y + a.height));
+      if (dx < 1 && dy < 1) assert.fail(label + ': overlapping node rects ' + a.id + ' <-> ' + b.id);
+      minGap = Math.min(minGap, Math.max(dx, dy));
+    }
+    assert.ok(minGap >= minExpectedGap, label + ': expected min node gap >= ' + minExpectedGap + ', got ' + minGap);
+    if (plan.metrics && typeof plan.metrics.minGap === 'number') {
+      assert.ok(plan.metrics.minGap <= minGap + 1.5, label + ': reported minGap ' + plan.metrics.minGap + ' exceeds actual ' + minGap);
+    }
+  }
+
+  const tallFixture = require(path.join(__dirname, 'fixtures', 'tall-nodes-overlap-input.json'));
+  const tallPlan = engine.arrange(tallFixture, { timeBudgetMs: 2000 });
+  assertNoNodeOverlap(tallPlan, 'real 07 tall-node fixture');
+
+  for (const heights of [
+    [1394, 1316, 744, 510, 484, 458, 432, 432, 328, 302, 224, 198, 172, 150, 600, 900, 432, 260],
+    [1500, 1500, 1500, 400, 400, 400, 432, 432, 432, 432, 432, 432, 1400, 1300, 1200, 1100],
+  ]) {
+    const n = heights.length;
+    const mk = makeCase(n, 28);
+    mk.nodes.forEach((nd, i) => {
+      const oldH = nd.height;
+      nd.height = heights[i];
+      nd.width = (i % 5 === 0) ? 620 : 480;
+      for (const k of Object.keys(nd.ports)) {
+        const p = nd.ports[k];
+        p.x = p.x === 0 ? 0 : nd.width;
+        p.y = Math.min(nd.height - 20, Math.max(20, Math.round(p.y * nd.height / oldH)));
+      }
+    });
+    const plan = engine.arrange(mk, { timeBudgetMs: 2000 });
+    assertNoNodeOverlap(plan, 'varied heights case ' + heights.length);
+  }
+  console.log('tall-node non-overlap layout tests passed');
+
+  // Regression: X6 virtualRender leaves WAITING views with flag=0 after bulk position moves;
+  // those never mount (invisible nodes with edges pointing into empty space). repairRendererViews must heal them.
+  assert.strictEqual(typeof layoutButton.repairRendererViews, 'function', 'missing repairRendererViews export');
+  (function () {
+    const calls = [];
+    const fakeViews = {
+      stuck1: { state: 2, flag: 0, view: { cell: { id: 'stuck1' }, container: { childElementCount: 0 }, getBootstrapFlag: () => 16 } },
+      stuck2Offscreen: { state: 2, flag: 0, view: { cell: { id: 'stuck2Offscreen' }, container: { childElementCount: 0 }, getBootstrapFlag: () => 16 } },
+      healthyMounted: { state: 1, flag: 0, view: { cell: { id: 'healthyMounted' }, container: { childElementCount: 30 }, getBootstrapFlag: () => 16 } },
+      healthyWaiting: { state: 2, flag: (1 << 30) | 16, view: { cell: { id: 'healthyWaiting' }, container: { childElementCount: 0 }, getBootstrapFlag: () => 16 } },
+    };
+    const schedule = {
+      views: fakeViews,
+      renderArea: { isIntersectWithRect: () => false }, // no-op on its own; repair passes updated renderArea
+      requestViewUpdate(view, flags, opts, pri, flushFlag) {
+        calls.push({ id: view.cell.id, flags, opts });
+        // mimic X6: non-async runs immediately; keep state 2 unless FLAG_INSERT passed and renderArea allows
+      },
+    };
+    let renderAreaSet = 0;
+    const fakeGraph = {
+      getGraphArea: () => ({ x: 0, y: 0, width: 1000, height: 1000 }),
+      renderer: {
+        schedule,
+        setRenderArea(area) { renderAreaSet++; schedule.renderArea = { area, isIntersectWithRect: () => true }; },
+      },
+    };
+    const healed = layoutButton.repairRendererViews(fakeGraph);
+    assert.ok(renderAreaSet >= 1, 'renderArea should be synced from graph.getGraphArea()');
+    assert.ok(healed >= 2, 'should attempt to heal the two flag=0 stuck views');
+    for (const id of ['stuck1', 'stuck2Offscreen']) {
+      assert.ok(fakeViews[id].flag & (1 << 30), id + ': rec.flag must retain FLAG_INSERT for future flushes');
+      const c = calls.filter(x => x.id === id);
+      assert.ok(c.length >= 1, id + ': requestViewUpdate called');
+      assert.ok(c.some(x => (x.flags & (1 << 30)) && (x.flags & 16)), id + ': called with FLAG_INSERT | bootstrap');
+      assert.ok(c.some(x => x.opts && x.opts.async === false), id + ': called synchronously ({async:false})');
+    }
+    assert.ok(!calls.some(x => x.id === 'healthyMounted'), 'mounted views must not be touched');
+    assert.strictEqual(fakeViews.healthyWaiting.flag, (1 << 30) | 16, 'healthy waiting flags preserved');
+  })();
+  console.log('repairRendererViews unit test passed');
+
 })().catch(err => { console.error(err); process.exit(1); });
+
+(function testSnapshotLaysOutUnmountedPorts() {
+  const nodes = [];
+  const mounted = new Set();
+  const makeNode = (id, x, y) => ({
+    id,
+    prop: k => (k === 'cellType' ? 'physical-entity-node' : undefined),
+    getParent: () => null,
+    getAngle: () => 0,
+    isVisible: () => true,
+    position: () => ({ x, y }),
+    size: () => ({ width: 480, height: 432 }),
+    hasPort: p => p === 'f1_out' || p === 'f1_in',
+    getPort: p => ({ id: p, group: p.endsWith('_in') ? 'in' : 'out' }),
+    getPortsPosition: group => mounted.has(id)
+      ? { f1_in: { position: { x: 0, y: 79 } }, f1_out: { position: { x: 480, y: 79 } } }
+      : { f1_in: { position: { x: 0, y: 911 } }, f1_out: { position: { x: 480, y: 911 } } }
+  });
+  const n0 = makeNode('n0', 0, 0), n1 = makeNode('n1', 800, 0);
+  n0.getPortsPosition = group => ({ f1_in: { position: { x: 0, y: 79 } }, f1_out: { position: { x: 480, y: 79 } } });
+  mounted.add('n0');
+  nodes.push(n0, n1);
+  const edge = {
+    id: 'e0', isVisible: () => true, getParent: () => null,
+    getTerminal: k => (k === 'source' ? { cell: 'n0', port: 'f1_out' } : { cell: 'n1', port: 'f1_in' })
+  };
+  const origArea = { x: 100, y: 100, width: 500, height: 500 };
+  const schedule = {
+    renderArea: origArea,
+    views: {
+      n0: { state: 1, flag: 1, view: { cell: n0, container: { childNodes: [1] }, getBootstrapFlag: () => 0 } },
+      n1: { state: 2, flag: 0, view: { cell: n1, container: { childNodes: [] }, getBootstrapFlag: () => 2 } }
+    },
+    requestViewUpdate(view, flags, opts) {
+      if (opts && opts.async === false && view.cell && view.cell.id === 'n1') {
+        mounted.add('n1');
+        this.views.n1.state = 1;
+        view.container.childNodes.push(1);
+      }
+    },
+    queue: { queue: [], flushJobsSync() {}, queueFlush() {} }
+  };
+  const graph = {
+    getNodes: () => nodes,
+    getEdges: () => [edge],
+    getCellById: id => (id === 'n0' ? n0 : id === 'n1' ? n1 : edge),
+    renderer: { schedule }
+  };
+  const snap = layoutButton.snapshot(graph);
+  assert.strictEqual(schedule.renderArea, origArea, 'renderArea must be restored after snapshot');
+  assert.strictEqual(snap.nodes[1].ports.f1_in.y, 79, 'unmounted node port y must come from rendered layout, not stale 911');
+  assert.strictEqual(snap.edges[0].source.port, 'f1_out');
+  assert.strictEqual(snap.edges[0].target.port, 'f1_in');
+  console.log('snapshot unmounted port layout test passed');
+})();

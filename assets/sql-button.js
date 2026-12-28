@@ -34,7 +34,7 @@
   }
 
   function loadSqlOptions() {
-    const defaults = { schema: false, placeholder: '?', quote: '', joinType: 'LEFT', skipUnrelated: false, selectMode: 'all' };
+    const defaults = { schema: false, placeholder: '?', quote: '', joinType: 'LEFT', skipUnrelated: false, selectMode: 'all', codeLinks: true };
     try {
       if (typeof localStorage === 'undefined') return defaults;
       const raw = localStorage.getItem('pdmaas-sql-options');
@@ -47,7 +47,8 @@
         quote: ['', 'backtick', 'double', 'bracket'].includes(parsed.quote) ? parsed.quote : '',
         joinType: parsed.joinType === 'INNER' ? 'INNER' : 'LEFT',
         skipUnrelated: !!parsed.skipUnrelated,
-        selectMode: parsed.selectMode === 'related' ? 'related' : 'all'
+        selectMode: parsed.selectMode === 'related' ? 'related' : 'all',
+        codeLinks: parsed.codeLinks !== false
       };
     } catch (error) {
       return defaults;
@@ -63,13 +64,15 @@
         quote: options.quote || '',
         joinType: options.joinType === 'INNER' ? 'INNER' : 'LEFT',
         skipUnrelated: !!options.skipUnrelated,
-        selectMode: options.selectMode === 'related' ? 'related' : 'all'
+        selectMode: options.selectMode === 'related' ? 'related' : 'all',
+        codeLinks: options.codeLinks !== false
       }));
     } catch (error) {}
   }
 
   const TOOLBAR_BUTTONS = [
     ['beautify', '一键美化', '.pdmaas-beautify-control'],
+    ['codeLink', '代码关联', '.pdmaas-code-link-control'],
     ['sql', '生成SQL', '.pdmaas-sql-control'],
     ['copy', '复制表名', '.pdmaas-extra-btn[data-kind="copy"]'],
     ['query', '查询语句', '.pdmaas-extra-btn[data-kind="query"]'],
@@ -125,6 +128,16 @@
     if (!raw) return null;
     const m = /^(.*)_(in|out)$/.exec(String(raw));
     return m ? m[1] : String(raw);
+  }
+
+  function isCodeLinkEdge(edge) {
+    try {
+      if (edge && typeof edge.prop === 'function') return !!edge.prop('attrs/pdmaasCodeLink');
+      const attrs = edge && typeof edge.getAttrs === 'function' ? edge.getAttrs() : null;
+      return !!(attrs && attrs.pdmaasCodeLink);
+    } catch (error) {
+      return false;
+    }
   }
 
   function isPhysicalNode(cell) {
@@ -194,6 +207,7 @@
       if (!sf || !tf) continue;
       relations.push({
         id: edge.id,
+        codeLink: isCodeLinkEdge(edge),
         source: { tableId: sourceId, fieldId: sf },
         target: { tableId: targetId, fieldId: tf }
       });
@@ -406,6 +420,19 @@
       render();
     });
     skipLabel.append(skipCheck, document.createTextNode('跳过无关联表'));
+    const codeLinksLabel = document.createElement('label');
+    codeLinksLabel.className = 'pdmaas-sql-related pdmaas-sql-code-links';
+    const codeLinksCheck = document.createElement('input');
+    codeLinksCheck.type = 'checkbox';
+    codeLinksCheck.className = 'pdmaas-sql-related-check pdmaas-sql-code-links-check';
+    codeLinksCheck.checked = sqlState.codeLinks !== false;
+    codeLinksCheck.addEventListener('change', () => {
+      sqlState.codeLinks = codeLinksCheck.checked;
+      saveSqlOptions(sqlState);
+      render();
+    });
+    codeLinksLabel.append(codeLinksCheck, document.createTextNode('包含代码关联'));
+    codeLinksLabel.title = '是否在关联展开和 JOIN 中包含代码关联连线（点线+箭头）';
     const limitLabel = document.createElement('label');
     limitLabel.className = 'pdmaas-sql-related';
     limitLabel.append(document.createTextNode('LIMIT'));
@@ -450,7 +477,7 @@
     const count = document.createElement('span');
     count.className = 'pdmaas-sql-count';
     count.textContent = `已选 ${selection.selectedTables.length} 张表`;
-    controls.append(driverLabel, driverSelect, relatedLabel, schemaLabel, quoteLabel, joinLabel, skipLabel, limitLabel, modeLabel, count);
+    controls.append(driverLabel, driverSelect, relatedLabel, schemaLabel, quoteLabel, joinLabel, skipLabel, codeLinksLabel, limitLabel, modeLabel, count);
 
     const warning = document.createElement('div');
     warning.className = 'pdmaas-sql-warning';
@@ -482,7 +509,10 @@
     currentModal = overlay;
 
     function render() {
-      const scope = buildScope(selection, driverSelect.value, relatedCheck.checked);
+      const effectiveSelection = sqlState.codeLinks === false
+        ? Object.assign({}, selection, { relations: (selection.relations || []).filter(r => !r.codeLink) })
+        : selection;
+      const scope = buildScope(effectiveSelection, driverSelect.value, relatedCheck.checked);
       const result = generateSelectSql({
         tables: scope.tables,
         relations: scope.relations,

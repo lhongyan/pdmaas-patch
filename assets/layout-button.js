@@ -29,7 +29,43 @@
     return null;
   }
 
+  function ensureNodesLaidOut(graph) {
+    const schedule = graph && graph.renderer && graph.renderer.schedule;
+    if (!schedule || !schedule.views) return;
+    const unready = [];
+    for (const node of graph.getNodes()) {
+      const rec = schedule.views[node.id];
+      const view = rec && rec.view;
+      if (!view || rec.state !== 1 || !view.container || !view.container.childNodes || view.container.childNodes.length === 0) {
+        if (view) unready.push(view);
+      }
+    }
+    if (!unready.length) return;
+    const savedRenderArea = schedule.renderArea;
+    const q = schedule.queue;
+    try {
+      schedule.renderArea = undefined;
+      const FLAG_INSERT = 1 << 30;
+      for (const view of unready) {
+        const rec = schedule.views[view.cell.id];
+        const flag = ((rec && rec.flag) || 0) | FLAG_INSERT | (typeof view.getBootstrapFlag === 'function' ? view.getBootstrapFlag() : 0);
+        schedule.requestViewUpdate(view, flag, { async: false }, undefined, false);
+      }
+      if (q && q.queue && q.queue.length) {
+        if (typeof q.flushJobsSync === 'function') q.flushJobsSync();
+        else if (typeof q.queueFlushSync === 'function') q.queueFlushSync();
+      }
+    } catch (e) {
+    } finally {
+      schedule.renderArea = savedRenderArea;
+      if (q && q.queue && q.queue.length && !q.isFlushing && !q.isFlushPending && typeof q.queueFlush === 'function') {
+        try { q.queueFlush(); } catch (e) {}
+      }
+    }
+  }
+
   function snapshot(graph) {
+    ensureNodesLaidOut(graph);
     const liveNodes = graph.getNodes(), liveEdges = graph.getEdges();
     if (liveNodes.some(n => n.prop('cellType') !== 'physical-entity-node' || n.getParent() || n.getAngle() || !n.isVisible())) {
       throw Error('目前仅支持无分组、无旋转、全部可见的物理实体图');
@@ -42,8 +78,11 @@
       const port = node.getPort(portId);
       if (!port) return false;
       const pos = node.getPortsPosition(port.group)[portId]?.position;
-      if (!pos) return false;
-      geometry.ports[portId] = {x:pos.x,y:pos.y};
+      if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return false;
+      const size = node.size();
+      if (pos.x < -0.6 || pos.x > size.width + 0.6 || pos.y < -0.6 || pos.y > size.height + 0.6) return false;
+      const px = Math.abs(pos.x) <= 0.6 ? 0 : (Math.abs(pos.x - size.width) <= 0.6 ? size.width : pos.x);
+      geometry.ports[portId] = {x:px, y:Math.max(0, Math.min(size.height, pos.y))};
       return true;
     }
     const edges = liveEdges.map(edge => {
@@ -278,15 +317,67 @@
     try { legacyBeautifiedGraph(graph); } catch (error) {}
   }
 
+  let cachedGuard = null, guardLoaded = false;
+  function guardCanvas(graph) {
+    if (!graph) return;
+    try {
+      if (!guardLoaded) {
+        guardLoaded = true;
+        if (typeof require === 'function') {
+          try { cachedGuard = require('./canvas-guard.js'); }
+          catch (e) {
+            const path = require('path'), os = require('os');
+            cachedGuard = require(path.join(os.homedir(), '.config', 'pdmaas-patch', 'assets', 'canvas-guard.js'));
+          }
+        }
+      }
+      if (cachedGuard && typeof cachedGuard.guardGraph === 'function') cachedGuard.guardGraph(graph);
+    } catch (e) {}
+  }
+
+  function repairRendererViews(graph) {
+    guardCanvas(graph);
+    try {
+      const schedule = graph && graph.renderer && graph.renderer.schedule;
+      if (!schedule || typeof schedule.requestViewUpdate !== 'function' || !schedule.views) return 0;
+      if (typeof graph.getGraphArea === 'function' && typeof graph.renderer.setRenderArea === 'function') {
+        try { graph.renderer.setRenderArea(graph.getGraphArea()); } catch (e) {}
+      }
+      const FLAG_INSERT = 1 << 30;
+      const list = [];
+      for (const key of Object.keys(schedule.views)) {
+        const rec = schedule.views[key];
+        if (!rec || rec.state !== 2 || !rec.view) continue;
+        if (!(rec.flag & FLAG_INSERT)) list.push(rec);
+      }
+      if (!list.length) return 0;
+      for (const rec of list) {
+        const view = rec.view;
+        const boot = typeof view.getBootstrapFlag === 'function' ? view.getBootstrapFlag() : 0;
+        const flags = (rec.flag || 0) | FLAG_INSERT | boot;
+        rec.flag = flags;
+        try { schedule.requestViewUpdate(view, flags, { async: false }, undefined, false); } catch (e) {}
+      }
+      try {
+        const q = schedule.queue;
+        if (q && q.queue && q.queue.length && !q.isFlushPending && !q.isFlushing) q.queueFlush();
+      } catch (e) {}
+      return list.length;
+    } catch (e) { return 0; }
+  }
+
   function apply(graph,engine) {
     if (!graph) throw Error('画布尚未就绪，请稍后重试');
     const history = graph.getPlugin('history');
     if (!history?.isEnabled()) throw Error('当前画布无法记录撤销，请在编辑模式下重试');
     if (graph.isEdit === false) throw Error('请切换到画布编辑模式');
+    guardCanvas(graph);
     ensureNormalConnector(graph);
     const plan=engine.arrange(snapshot(graph));
     writePlan(graph, plan);
+    guardCanvas(graph);
     if (graph.zoomToFit) graph.zoomToFit({padding:24,maxScale:1});
+    repairRendererViews(graph);
     return plan.metrics;
   }
 
@@ -399,6 +490,7 @@
     const history = graph.getPlugin('history');
     if (!history || !history.isEnabled()) throw Error('当前画布无法记录撤销，请在编辑模式下重试');
     if (graph.isEdit === false) throw Error('请切换到画布编辑模式');
+    guardCanvas(graph);
     const timeBudgetMs = Number(opts.timeBudgetMs) > 0 ? Number(opts.timeBudgetMs) : 2000;
     const hardTimeoutMs = Number(opts.hardTimeoutMs) > 0 ? Number(opts.hardTimeoutMs) : 5000;
     const input = snapshot(graph);
@@ -442,10 +534,20 @@
 
   function applyPlanSafe(graph, plan) {
     if (!plan || !Array.isArray(plan.nodes)) throw Error('布局结果无效，已保留原布局');
+    guardCanvas(graph);
     writePlan(graph, plan);
-    const zoom = () => { try { if (graph.zoomToFit) graph.zoomToFit({padding:24,maxScale:1}); } catch (e) {} };
+    guardCanvas(graph);
+    repairRendererViews(graph);
+    const zoom = () => {
+      try { if (graph.zoomToFit) graph.zoomToFit({padding:24,maxScale:1}); } catch (e) {}
+      repairRendererViews(graph);
+    };
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(zoom);
     else setTimeout(zoom, 0);
+    for (const ms of [300, 800]) {
+      const timer = setTimeout(() => repairRendererViews(graph), ms);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+    }
   }
 
   const STAGE_PROGRESS = {
@@ -650,5 +752,5 @@
     mount();
   }
 
-  return { install, apply, snapshot, buildWorkerSource, startAsyncBeautify, canvasToken, ensureNormalConnector };
+  return { install, apply, snapshot, buildWorkerSource, startAsyncBeautify, canvasToken, ensureNormalConnector, repairRendererViews };
 });

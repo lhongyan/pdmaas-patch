@@ -355,7 +355,6 @@
   }
 
   const ALL_CURVE_GAP_X = 360, ALL_CURVE_GAP_Y = 180;
-  const ALL_CURVE_BASE_W = 480, ALL_CURVE_BASE_H = 432;
 
   function createRng(seed) {
     let a = seed >>> 0;
@@ -384,7 +383,6 @@
     const rows = Math.max(2, Math.ceil(targetCells / cols));
     const total = cols * rows;
     const gapX = ALL_CURVE_GAP_X, gapY = ALL_CURVE_GAP_Y;
-    const cellW = ALL_CURVE_BASE_W + gapX, cellH = ALL_CURVE_BASE_H + gapY;
     const index = new Map(nodes.map((nd,i)=>[nd.id,i]));
     const edgeInfo = edges.map(e => {
       const si = index.get(e.source.cell), ti = index.get(e.target.cell);
@@ -405,18 +403,35 @@
       const tk = e.ti + '|-1';
       const ta = orderGroups.get(tk) || []; ta.push({node:e.ti, other:e.si, rel:e.ty / nodes[e.ti].height - 0.5}); orderGroups.set(tk, ta);
     }
-    const xOff = nodes.map(nd => (ALL_CURVE_BASE_W - nd.width) / 2);
-    const yOff = nodes.map(nd => (ALL_CURVE_BASE_H - nd.height) / 2);
     const xOf = new Float64Array(n), yOf = new Float64Array(n);
     const occ = new Int32Array(total);
     const colOf = new Int32Array(n);
-    function evalPerm(perm) {
-      occ.fill(-1);
+    const colW = new Float64Array(cols), rowH = new Float64Array(rows);
+    const colX = new Float64Array(cols), rowY = new Float64Array(rows);
+    function computePositions(perm) {
+      colW.fill(0); rowH.fill(0); occ.fill(-1);
       for (let ci=0; ci<total; ci++) {
         const ni = perm[ci]; if (ni < 0) continue;
         const c = ci % cols, r = Math.floor(ci / cols);
-        occ[ci] = ni; colOf[ni] = c; xOf[ni] = c * cellW + xOff[ni]; yOf[ni] = r * cellH + yOff[ni];
+        occ[ci] = ni; colOf[ni] = c;
+        if (nodes[ni].width > colW[c]) colW[c] = nodes[ni].width;
+        if (nodes[ni].height > rowH[r]) rowH[r] = nodes[ni].height;
       }
+      for (let c=1; c<cols; c++) colX[c] = colX[c-1] + colW[c-1] + gapX;
+      for (let r=1; r<rows; r++) rowY[r] = rowY[r-1] + rowH[r-1] + gapY;
+      for (let ci=0; ci<total; ci++) {
+        const ni = perm[ci]; if (ni < 0) continue;
+        const c = ci % cols, r = Math.floor(ci / cols);
+        xOf[ni] = colX[c] + (colW[c] - nodes[ni].width) / 2;
+        yOf[ni] = rowY[r] + (rowH[r] - nodes[ni].height) / 2;
+      }
+    }
+    function bandIndex(pos, starts, spans, count) {
+      for (let i=0; i<count; i++) if (pos >= starts[i] && pos <= starts[i] + spans[i]) return i;
+      return -1;
+    }
+    function evalPerm(perm) {
+      computePositions(perm);
       let hits = 0, xbad = 0;
       for (const e of edgeInfo) {
         const rightward = (xOf[e.si] + nodes[e.si].width / 2) <= (xOf[e.ti] + nodes[e.ti].width / 2);
@@ -437,15 +452,12 @@
           const A = mt*mt*mt, B = 3*mt*mt*tt, C = 3*mt*tt*tt, D = tt*tt*tt;
           const px = A*s.x + B*c1x + C*c2x + D*t.x;
           const py = A*s.y + B*c1y + C*c2y + D*t.y;
-          const col = Math.floor(px / cellW), row = Math.floor(py / cellH);
-          if (row < 0 || row >= rows) continue;
-          for (let cc=col-1; cc<=col+1; cc++) {
-            if (cc < 0 || cc >= cols) continue;
-            const ni = occ[row * cols + cc];
-            if (ni < 0 || ni === e.si || ni === e.ti) continue;
-            if (px > xOf[ni] + 4 && px < xOf[ni] + nodes[ni].width - 4 &&
-                py > yOf[ni] + 4 && py < yOf[ni] + nodes[ni].height - 4) { hit = true; break; }
-          }
+          const row = bandIndex(py, rowY, rowH, rows), col = bandIndex(px, colX, colW, cols);
+          if (row < 0 || col < 0) continue;
+          const ni = occ[row * cols + col];
+          if (ni < 0 || ni === e.si || ni === e.ti) continue;
+          if (px > xOf[ni] + 4 && px < xOf[ni] + nodes[ni].width - 4 &&
+              py > yOf[ni] + 4 && py < yOf[ni] + nodes[ni].height - 4) { hit = true; break; }
         }
         if (hit) hits++;
       }
@@ -491,15 +503,13 @@
       }
     }
     if (!bestPerm) return null;
-    const laid = nodes.map(nd => ({...nd, x:0, y:0}));
+    computePositions(bestPerm);
+    const laid = new Array(n);
     let minX=Infinity, minY=Infinity;
     for (let ci=0; ci<total; ci++) {
       const ni=bestPerm[ci]; if (ni<0) continue;
-      const c=ci%cols, r=Math.floor(ci/cols);
-      const nd=laid[ni];
-      nd.x = c*cellW + xOff[ni] + (((r * 37 + c * 19 + ni * 13) % 41) - 20);
-      nd.y = r*cellH + yOff[ni];
-      nd.col=c; nd.row=r;
+      const nd = {...nodes[ni], x: xOf[ni], y: yOf[ni], col: ci % cols, row: Math.floor(ci / cols)};
+      laid[ni] = nd;
       minX=Math.min(minX,nd.x); minY=Math.min(minY,nd.y);
     }
     const sx=PAD-minX, sy=PAD-minY;
@@ -712,14 +722,16 @@
       minX=Math.min(minX, nd.x); minY=Math.min(minY, nd.y);
       maxX=Math.max(maxX, nd.x+nd.width); maxY=Math.max(maxY, nd.y+nd.height);
     }
-    let minGap = Infinity;
+    let minGap = Infinity, nodeOverlaps = 0;
     for (let i=0; i<layout.length; i++) for (let j=i+1; j<layout.length; j++) {
       const a=layout[i], b=layout[j];
       const dx=Math.max(0, Math.max(a.x-(b.x+b.width), b.x-(a.x+a.width)));
       const dy=Math.max(0, Math.max(a.y-(b.y+b.height), b.y-(a.y+a.height)));
+      if (dx < 1 && dy < 1) nodeOverlaps++;
       const gap=Math.max(dx, dy);
       if (gap>0 && gap<minGap) minGap=gap;
     }
+    if (nodeOverlaps > 0) return null;
     if (!isFinite(minGap)) minGap=0;
     Object.assign(metrics, {
       width: maxX-minX, height: maxY-minY,
